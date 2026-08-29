@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llm-api-logger</title>
+  <style>
+    :root {
+      --bg: #0e0e0e;
+      --card: #171717;
+      --text: #f2f2f2;
+      --muted: #a3a3a3;
+      --line: #2a2a2a;
+      --hover: #222;
+      --ok: #4ade80;
+      --bad: #f87171;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+    body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button, input, select {
+      appearance: none;
+      font: inherit;
+      color: inherit;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      height: 32px;
+      padding: 0 10px;
+    }
+    button { cursor: pointer; }
+    button:hover, select:hover { background: var(--hover); }
+    button.primary { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
+    button.primary:hover { background: #fff; }
+    button.link { border: 0; background: none; height: auto; padding: 0; color: var(--muted); }
+    button.link:hover { color: var(--text); background: none; }
+    :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+    a { color: inherit; text-decoration: none; }
+    .app { display: grid; grid-template-columns: 200px 1fr; min-height: 100vh; }
+    nav {
+      background: var(--card);
+      border-right: 1px solid var(--line);
+      padding: 20px 12px;
+    }
+    .logo { font-weight: 600; padding: 8px 10px 20px; }
+    nav a { display: block; padding: 8px 10px; border-radius: 6px; color: var(--muted); }
+    nav a:hover, nav a.active { background: var(--hover); color: var(--text); }
+    main { padding: 28px 32px 64px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    th { font-size: 12px; font-weight: 500; color: var(--muted); }
+    td:nth-child(1), th:nth-child(1) { width: 88px; }
+    td:nth-child(2), th:nth-child(2) { width: 112px; }
+    td:nth-child(6), th:nth-child(6) { width: 64px; }
+    td:nth-child(7), th:nth-child(7) { width: 80px; }
+    td:nth-child(8), th:nth-child(8) { width: 108px; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover, tbody tr.on { background: var(--hover); }
+    tbody tr:last-child td { border-bottom: 0; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .muted { color: var(--muted); }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .bad { color: var(--bad); }
+    .empty { padding: 48px 16px; text-align: center; color: var(--muted); }
+    .form { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px; border-bottom: 1px solid var(--line); }
+    .form input { flex: 1; min-width: 160px; }
+    .ep {
+      display: flex; justify-content: space-between; gap: 16px; align-items: center;
+      padding: 12px; border-bottom: 1px solid var(--line);
+    }
+    .ep:last-child { border-bottom: 0; }
+    .mask { display: none; position: fixed; inset: 0; background: rgb(0 0 0 / 0.2); }
+    .sheet {
+      display: none;
+      position: fixed; top: 0; right: 0; bottom: 0;
+      width: min(480px, 100%);
+      background: var(--card);
+      border-left: 1px solid var(--line);
+      overflow: auto;
+      padding: 24px;
+    }
+    .mask.open, .sheet.open { display: block; }
+    .sheet h2 { font-size: 16px; margin: 0; }
+    .sheet-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 16px; }
+    .sheet h3 { font-size: 12px; color: var(--muted); font-weight: 500; margin: 16px 0 8px; }
+    pre {
+      margin: 0; padding: 12px; background: var(--bg); border-radius: 6px;
+      overflow: auto; white-space: pre-wrap; word-break: break-word;
+      font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .err { color: var(--bad); font-size: 13px; }
+    @media (max-width: 800px) {
+      .app { grid-template-columns: 1fr; }
+      nav { display: flex; gap: 8px; align-items: center; padding: 12px; }
+      .logo { padding: 0 8px 0 0; }
+      main { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <nav>
+      <div class="logo">llm-api-logger</div>
+      <a href="#requests" id="nav-requests" class="active">Requests</a>
+      <a href="#endpoints" id="nav-endpoints">Endpoints</a>
+    </nav>
+    <main>
+      <section id="view-requests">
+        <h1>Requests</h1>
+        <p class="sub" id="count">No requests yet</p>
+        <div class="toolbar">
+          <label class="muted">Date <select id="date"></select></label>
+          <button type="button" id="refresh">Refresh</button>
+        </div>
+        <div class="panel">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Endpoint</th>
+                <th>Path</th>
+                <th>Request</th>
+                <th>Response</th>
+                <th>Status</th>
+                <th>Duration</th>
+                <th>Tokens</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="empty" class="empty">No requests on this day.</div>
+        </div>
+      </section>
+      <section id="view-endpoints" hidden>
+        <h1>Endpoints</h1>
+        <p class="sub">Use <span class="mono" id="origin-hint"></span>/{name} as the client base URL.</p>
+        <div class="panel">
+          <form id="epform" class="form">
+            <input id="ep-name" placeholder="Name" required />
+            <input id="ep-url" placeholder="https://api.openai.com/v1" required />
+            <button class="primary" type="submit">Add</button>
+          </form>
+          <p class="err" id="ep-err" style="padding: 0 12px"></p>
+          <div id="eplist"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="mask" id="mask"></div>
+  <aside class="sheet" id="sheet">
+    <div class="sheet-head">
+      <div>
+        <div class="muted" style="font-size: 12px">Request</div>
+        <h2 id="d-title"></h2>
+      </div>
+      <button type="button" class="link" id="close">Close</button>
+    </div>
+    <div class="muted" id="d-meta"></div>
+    <h3>Request</h3>
+    <pre id="req"></pre>
+    <h3>Response</h3>
+    <pre id="res"></pre>
+  </aside>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentDate = "";
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+    const dur = (ms) => ms == null ? "—" : ms >= 1000 ? (ms / 1000).toFixed(2) + "s" : ms + "ms";
+    const tokens = (r) => {
+      const a = [r.prompt_tokens, r.completion_tokens, r.total_tokens];
+      return a.every((x) => x == null) ? "—" : a.map((x) => x ?? "—").join(" / ");
+    };
+    const st = (n) => !n ? "bad" : n < 300 ? "ok" : n < 500 ? "warn" : "bad";
+    const raw = (v) => (v == null || v === "") ? "(empty)" : typeof v === "string" ? v : JSON.stringify(v, null, 2);
+    const time = (ts) => (ts || "").slice(11, 19);
+
+    function setView() {
+      const ep = location.hash === "#endpoints";
+      $("view-requests").hidden = ep;
+      $("view-endpoints").hidden = !ep;
+      $("nav-requests").classList.toggle("active", !ep);
+      $("nav-endpoints").classList.toggle("active", ep);
+    }
+
+    async function loadEndpoints() {
+      const list = (await fetch("/_api/endpoints").then((r) => r.json())).endpoints || [];
+      $("origin-hint").textContent = location.origin;
+      $("eplist").innerHTML = list.length ? list.map((e) => `
+        <div class="ep">
+          <div>
+            <div><strong>${esc(e.name)}</strong></div>
+            <div class="mono muted">${esc(location.origin)}/${esc(e.name)}</div>
+            <div class="muted">${esc(e.base_url)}</div>
+          </div>
+          <button type="button" data-del="${esc(e.name)}">Remove</button>
+        </div>`).join("") : `<div class="empty">No endpoints yet.</div>`;
+    }
+
+    async function load() {
+      currentDate = $("date").value;
+      const data = await fetch("/_api/logs?date=" + encodeURIComponent(currentDate) + "&limit=5000").then((r) => r.json());
+      const logs = data.logs || [];
+      $("count").textContent = logs.length ? `${logs.length} request${logs.length === 1 ? "" : "s"}` : "No requests yet";
+      $("empty").style.display = logs.length ? "none" : "block";
+      $("rows").innerHTML = logs.map((r) => `
+        <tr data-id="${esc(r.id)}">
+          <td class="muted mono" title="${esc(r.ts)}">${esc(time(r.ts))}</td>
+          <td>${esc(r.endpoint)}</td>
+          <td class="mono" title="${esc(r.method)} ${esc(r.path)}">${esc(r.method)} ${esc(r.path)}</td>
+          <td class="mono">${esc(r.request_model || "—")}</td>
+          <td class="mono">${esc(r.response_model || "—")}</td>
+          <td class="${st(r.status)}">${r.status || "—"}</td>
+          <td class="muted">${dur(r.duration_ms)}</td>
+          <td class="mono">${tokens(r)}</td>
+        </tr>`).join("");
+    }
+
+    async function openRaw(id) {
+      const res = await fetch(`/_api/logs/${id}?date=${encodeURIComponent(currentDate)}`);
+      if (!res.ok) return;
+      const rec = await res.json();
+      $("d-title").textContent = `${rec.method} ${rec.path}`;
+      $("d-meta").textContent = `${rec.endpoint} · ${rec.status || "failed"} · ${dur(rec.duration_ms)} · ${tokens(rec)}`;
+      $("req").textContent = raw(rec.request_headers) + "\n\n" + raw(rec.request_body);
+      $("res").textContent = raw(rec.response_headers) + "\n\n" + raw(rec.response_body);
+      $("mask").classList.add("open");
+      $("sheet").classList.add("open");
+      for (const tr of $("rows").querySelectorAll("tr")) tr.classList.toggle("on", tr.dataset.id === id);
+    }
+    function close() {
+      $("mask").classList.remove("open");
+      $("sheet").classList.remove("open");
+    }
+
+    async function boot() {
+      const dates = await fetch("/_api/dates").then((r) => r.json());
+      $("date").innerHTML = dates.dates.map((d) => `<option>${esc(d)}</option>`).join("");
+      $("date").value = dates.dates[0];
+      await loadEndpoints();
+      await load();
+      setView();
+    }
+
+    $("epform").onsubmit = async (ev) => {
+      ev.preventDefault();
+      $("ep-err").textContent = "";
+      const res = await fetch("/_api/endpoints", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: $("ep-name").value, base_url: $("ep-url").value }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { $("ep-err").textContent = j.error || "failed"; return; }
+      $("ep-name").value = "";
+      $("ep-url").value = "";
+      await loadEndpoints();
+    };
+    $("eplist").onclick = async (ev) => {
+      const name = ev.target.getAttribute && ev.target.getAttribute("data-del");
+      if (!name) return;
+      await fetch("/_api/endpoints/" + encodeURIComponent(name), { method: "DELETE" });
+      await loadEndpoints();
+    };
+    $("rows").onclick = (ev) => {
+      const tr = ev.target.closest("tr");
+      if (tr && tr.dataset.id) openRaw(tr.dataset.id);
+    };
+    $("refresh").onclick = load;
+    $("date").onchange = load;
+    $("close").onclick = close;
+    $("mask").onclick = close;
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    window.addEventListener("hashchange", setView);
+    boot();
+  </script>
+</body>
+</html>

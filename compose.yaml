@@ -1,0 +1,8 @@
+services:
+  llm-api-logger:
+    build: .
+    ports:
+      - "49342:49342"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
