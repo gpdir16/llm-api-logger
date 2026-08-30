@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 const HOP = new Set([
@@ -167,8 +167,9 @@ export function parseResponseMeta(body: string, stream: boolean): UsageBits {
   return acc;
 }
 
-export function logDate(d = new Date()): string {
-  return d.toISOString().slice(0, 10);
+// 시간 단위 파일 버킷 (UTC 기준, 예: 2025-08-29T14). UI에서 사용자 시간대로 변환해 표시.
+export function logHour(d = new Date()): string {
+  return d.toISOString().slice(0, 13);
 }
 
 export function targetUrl(baseUrl: string, restPath: string, search: string): string {
@@ -270,7 +271,7 @@ function metaOf(rec: LogRecord) {
 let writeChain = Promise.resolve();
 
 function appendLog(logDir: string, rec: LogRecord): Promise<void> {
-  const file = join(logDir, `${logDate(new Date(rec.ts))}.jsonl`);
+  const file = join(logDir, `${logHour(new Date(rec.ts))}.jsonl`);
   const line = JSON.stringify(rec) + "\n";
   // ponytail: 전역 쓰기 큐. 파일별 락은 동시 요청이 많아지면.
   writeChain = writeChain.then(async () => {
@@ -282,41 +283,72 @@ function appendLog(logDir: string, rec: LogRecord): Promise<void> {
   return writeChain;
 }
 
-async function readLogs(logDir: string, date: string): Promise<LogRecord[]> {
-  const file = join(logDir, `${date}.jsonl`);
-  let text = "";
+// 목록 캐시는 메타만 보관 — request/response 본문을 통째로 메모리에 올리는 게 RAM 폭주 원인.
+const logCache = new Map<string, { size: number; mtimeMs: number; metas: ReturnType<typeof metaOf>[] }>();
+
+type LogMeta = ReturnType<typeof metaOf>;
+
+async function readLogs(logDir: string, hour: string): Promise<LogMeta[]> {
+  const file = join(logDir, `${hour}.jsonl`);
+  let info;
   try {
-    text = await readFile(file, "utf8");
+    info = await stat(file);
   } catch {
     return [];
   }
-  const out: LogRecord[] = [];
-  for (const line of text.split("\n")) {
+  const cached = logCache.get(file);
+  if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) {
+    return cached.metas;
+  }
+
+  const out: LogMeta[] = [];
+  for (const line of (await readFile(file, "utf8")).split("\n")) {
     if (!line.trim()) continue;
     try {
-      out.push(JSON.parse(line) as LogRecord);
+      out.push(metaOf(JSON.parse(line) as LogRecord));
     } catch {
       // 깨진 줄은 무시
     }
   }
+  logCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, metas: out });
   return out;
 }
 
-async function listDates(logDir: string): Promise<string[]> {
+// 상세 보기용: 본문은 캐시하지 않고 파일에서 직접 찾음.
+async function readFullLog(logDir: string, hour: string, id: string): Promise<LogRecord | null> {
+  let raw: string;
+  try {
+    raw = await readFile(join(logDir, `${hour}.jsonl`), "utf8");
+  } catch {
+    return null;
+  }
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const rec = JSON.parse(line) as LogRecord;
+      if (rec.id === id) return rec;
+    } catch {
+      // 깨진 줄은 무시
+    }
+  }
+  return null;
+}
+
+async function listHours(logDir: string): Promise<string[]> {
   let names: string[] = [];
   try {
     names = await readdir(logDir);
   } catch {
-    return [logDate()];
+    return [logHour()];
   }
-  const dates = names
-    .map((n) => n.match(/^(\d{4}-\d{2}-\d{2})\.jsonl$/)?.[1])
-    .filter((d): d is string => !!d)
+  const hours = names
+    .map((n) => n.match(/^(\d{4}-\d{2}-\d{2}T\d{2})\.jsonl$/)?.[1])
+    .filter((h): h is string => !!h)
     .sort()
     .reverse();
-  const today = logDate();
-  if (!dates.includes(today)) dates.unshift(today);
-  return dates;
+  const cur = logHour();
+  if (!hours.includes(cur)) hours.unshift(cur);
+  return hours;
 }
 
 async function json(data: unknown, status = 200): Promise<Response> {
@@ -361,21 +393,29 @@ async function handleApi(
     await writeEndpointsFile(cfg.endpointsFile, cfg.endpoints);
     return json({ ok: true });
   }
-  if (p === "/_api/dates") return json({ dates: await listDates(cfg.log_dir) });
+  if (p === "/_api/hours") return json({ hours: await listHours(cfg.log_dir) });
   if (p === "/_api/logs") {
-    const date = url.searchParams.get("date") || logDate();
+    const hour = url.searchParams.get("hour") || logHour();
     const endpoint = url.searchParams.get("endpoint") || "";
-    const limit = Math.min(Number(url.searchParams.get("limit") ?? 5000) || 5000, 20000);
-    let logs = await readLogs(cfg.log_dir, date);
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? 100) || 100, 500);
+    const offset = Math.max(Number(url.searchParams.get("offset") ?? 0) || 0, 0);
+    let logs = await readLogs(cfg.log_dir, hour);
     if (endpoint) logs = logs.filter((l) => l.endpoint === endpoint);
-    logs.reverse();
-    return json({ date, logs: logs.slice(0, limit).map(metaOf) });
+    logs = logs.slice().reverse();
+    const page = logs.slice(offset, offset + limit);
+    return json({
+      hour,
+      offset,
+      limit,
+      total: logs.length,
+      has_more: offset + page.length < logs.length,
+      logs: page,
+    });
   }
   const one = p.match(/^\/_api\/logs\/([^/]+)$/);
   if (one) {
-    const date = url.searchParams.get("date") || logDate();
-    const logs = await readLogs(cfg.log_dir, date);
-    const rec = logs.find((l) => l.id === one[1]);
+    const hour = url.searchParams.get("hour") || logHour();
+    const rec = await readFullLog(cfg.log_dir, hour, one[1]);
     if (!rec) return json({ error: "not found" }, 404);
     return json(rec);
   }

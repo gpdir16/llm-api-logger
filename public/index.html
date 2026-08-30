@@ -37,28 +37,31 @@
     button.link:hover { color: var(--text); background: none; }
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
     a { color: inherit; text-decoration: none; }
-    .app { display: grid; grid-template-columns: 200px 1fr; min-height: 100vh; }
+    .app { display: grid; grid-template-columns: 180px 1fr; min-height: 100vh; }
     nav {
       background: var(--card);
       border-right: 1px solid var(--line);
       padding: 20px 12px;
     }
     .logo { font-weight: 600; padding: 8px 10px 20px; }
-    nav a { display: block; padding: 8px 10px; border-radius: 6px; color: var(--muted); }
-    nav a:hover, nav a.active { background: var(--hover); color: var(--text); }
+    nav a { display: block; padding: 8px 10px; color: var(--muted); }
+    nav a:hover, nav a.active { color: var(--text); }
     main { padding: 28px 32px 64px; }
     h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
     .sub { color: var(--muted); margin: 0 0 20px; }
     .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; padding-bottom: 2px; }
+    .tab { white-space: nowrap; flex: 0 0 auto; }
+    .tab.on { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
+    .tab.on:hover { background: #fff; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     th { font-size: 12px; font-weight: 500; color: var(--muted); }
     td:nth-child(1), th:nth-child(1) { width: 88px; }
     td:nth-child(2), th:nth-child(2) { width: 112px; }
     td:nth-child(6), th:nth-child(6) { width: 64px; }
     td:nth-child(7), th:nth-child(7) { width: 80px; }
-    td:nth-child(8), th:nth-child(8) { width: 108px; }
     tbody tr { cursor: pointer; }
     tbody tr:hover, tbody tr.on { background: var(--hover); }
     tbody tr:last-child td { border-bottom: 0; }
@@ -115,7 +118,8 @@
         <h1>Requests</h1>
         <p class="sub" id="count">No requests yet</p>
         <div class="toolbar">
-          <label class="muted">Date <select id="date"></select></label>
+          <div class="tabs" id="tabs"></div>
+          <button type="button" id="show-all">Show all</button>
           <button type="button" id="refresh">Refresh</button>
         </div>
         <div class="panel">
@@ -134,7 +138,7 @@
             </thead>
             <tbody id="rows"></tbody>
           </table>
-          <div id="empty" class="empty">No requests on this day.</div>
+          <div id="empty" class="empty">No requests in this hour.</div>
         </div>
       </section>
       <section id="view-endpoints" hidden>
@@ -169,7 +173,8 @@
   </aside>
   <script>
     const $ = (id) => document.getElementById(id);
-    let currentDate = "";
+    let currentHour = "";
+    let loadVersion = 0;
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     }[c]));
@@ -180,7 +185,24 @@
     };
     const st = (n) => !n ? "bad" : n < 300 ? "ok" : n < 500 ? "warn" : "bad";
     const raw = (v) => (v == null || v === "") ? "(empty)" : typeof v === "string" ? v : JSON.stringify(v, null, 2);
-    const time = (ts) => (ts || "").slice(11, 19);
+    // UTC timestamp → 사용자 로컬 시간으로 표시 (요구사항: 사용자 시간대 기준)
+    const p2 = (n) => String(n).padStart(2, "0");
+    const time = (ts) => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+    const fullTime = (ts) => new Date(ts).toLocaleString();
+    // UTC 시간 버킷 → 로컬 시간 라벨
+    const hourLabel = (k) => { const d = new Date(k + ":00:00Z"); return `${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:00`; };
+
+    const rowHtml = (r) => `
+      <tr data-id="${esc(r.id)}" data-hour="${esc(r.hour || currentHour)}">
+        <td class="muted mono" title="${esc(fullTime(r.ts))}">${esc(time(r.ts))}</td>
+        <td>${esc(r.endpoint)}</td>
+        <td class="mono" title="${esc(r.method)} ${esc(r.path)}">${esc(r.method)} ${esc(r.path)}</td>
+        <td class="mono">${esc(r.request_model || "—")}</td>
+        <td class="mono">${esc(r.response_model || "—")}</td>
+        <td class="${st(r.status)}">${r.status || "—"}</td>
+        <td class="muted">${dur(r.duration_ms)}</td>
+        <td class="mono">${tokens(r)}</td>
+      </tr>`;
 
     function setView() {
       const ep = location.hash === "#endpoints";
@@ -204,27 +226,64 @@
         </div>`).join("") : `<div class="empty">No endpoints yet.</div>`;
     }
 
-    async function load() {
-      currentDate = $("date").value;
-      const data = await fetch("/_api/logs?date=" + encodeURIComponent(currentDate) + "&limit=5000").then((r) => r.json());
-      const logs = data.logs || [];
-      $("count").textContent = logs.length ? `${logs.length} request${logs.length === 1 ? "" : "s"}` : "No requests yet";
-      $("empty").style.display = logs.length ? "none" : "block";
-      $("rows").innerHTML = logs.map((r) => `
-        <tr data-id="${esc(r.id)}">
-          <td class="muted mono" title="${esc(r.ts)}">${esc(time(r.ts))}</td>
-          <td>${esc(r.endpoint)}</td>
-          <td class="mono" title="${esc(r.method)} ${esc(r.path)}">${esc(r.method)} ${esc(r.path)}</td>
-          <td class="mono">${esc(r.request_model || "—")}</td>
-          <td class="mono">${esc(r.response_model || "—")}</td>
-          <td class="${st(r.status)}">${r.status || "—"}</td>
-          <td class="muted">${dur(r.duration_ms)}</td>
-          <td class="mono">${tokens(r)}</td>
-        </tr>`).join("");
+    async function loadHours() {
+      const j = await fetch("/_api/hours").then((r) => r.json());
+      const hours = j.hours || [];
+      $("tabs").innerHTML = hours.map((k) =>
+        `<button type="button" class="tab${k === currentHour ? " on" : ""}" data-hour="${esc(k)}">${esc(hourLabel(k))}</button>`
+      ).join("");
+      return hours;
     }
 
-    async function openRaw(id) {
-      const res = await fetch(`/_api/logs/${id}?date=${encodeURIComponent(currentDate)}`);
+    // 탭: 해당 시간대 로그를 한 번에 최대 100개만 표시
+    async function load(hour) {
+      const version = ++loadVersion;
+      currentHour = hour;
+      const rows = $("rows");
+      rows.innerHTML = "";
+      $("empty").style.display = "none";
+      $("count").textContent = "Loading…";
+      for (const b of document.querySelectorAll(".tab")) b.classList.toggle("on", b.dataset.hour === hour);
+
+      const data = await fetch("/_api/logs?hour=" + encodeURIComponent(hour) + "&limit=100").then((r) => r.json());
+      if (version !== loadVersion) return;
+      const logs = data.logs || [];
+      rows.innerHTML = logs.map(rowHtml).join("");
+      $("count").textContent = !data.total ? "No requests yet"
+        : data.total > logs.length ? `Showing 100 of ${data.total}`
+        : `${data.total} request${data.total === 1 ? "" : "s"}`;
+      $("empty").style.display = data.total ? "none" : "block";
+    }
+
+    // 전체표시: 모든 시간대 로그를 페이지 단위로 이어서 전부 표시
+    async function showAll() {
+      const version = ++loadVersion;
+      const rows = $("rows");
+      rows.innerHTML = "";
+      $("empty").style.display = "none";
+      $("count").textContent = "Loading…";
+      for (const b of document.querySelectorAll(".tab")) b.classList.remove("on");
+
+      const hours = await loadHours();
+      let count = 0;
+      for (const hour of hours) {
+        let offset = 0;
+        while (true) {
+          const data = await fetch(`/_api/logs?hour=${encodeURIComponent(hour)}&offset=${offset}&limit=500`).then((r) => r.json());
+          if (version !== loadVersion) return;
+          const logs = (data.logs || []).map((r) => ({ ...r, hour }));
+          count += logs.length;
+          rows.insertAdjacentHTML("beforeend", logs.map(rowHtml).join(""));
+          $("count").textContent = `${count} request${count === 1 ? "" : "s"} (all)`;
+          if (!data.has_more || !logs.length) break;
+          offset += logs.length;
+        }
+      }
+      $("empty").style.display = count ? "none" : "block";
+    }
+
+    async function openRaw(id, hour) {
+      const res = await fetch(`/_api/logs/${id}?hour=${encodeURIComponent(hour)}`);
       if (!res.ok) return;
       const rec = await res.json();
       $("d-title").textContent = `${rec.method} ${rec.path}`;
@@ -241,11 +300,9 @@
     }
 
     async function boot() {
-      const dates = await fetch("/_api/dates").then((r) => r.json());
-      $("date").innerHTML = dates.dates.map((d) => `<option>${esc(d)}</option>`).join("");
-      $("date").value = dates.dates[0];
+      const hours = await loadHours();
       await loadEndpoints();
-      await load();
+      await load(hours[0]);
       setView();
     }
 
@@ -271,10 +328,14 @@
     };
     $("rows").onclick = (ev) => {
       const tr = ev.target.closest("tr");
-      if (tr && tr.dataset.id) openRaw(tr.dataset.id);
+      if (tr && tr.dataset.id) openRaw(tr.dataset.id, tr.dataset.hour);
     };
-    $("refresh").onclick = load;
-    $("date").onchange = load;
+    $("tabs").onclick = (ev) => {
+      const b = ev.target.closest(".tab");
+      if (b) load(b.dataset.hour);
+    };
+    $("show-all").onclick = showAll;
+    $("refresh").onclick = () => load(currentHour);
     $("close").onclick = close;
     $("mask").onclick = close;
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
