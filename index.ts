@@ -1,4 +1,11 @@
-import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 const HOP = new Set([
@@ -73,10 +80,9 @@ function num(v: unknown): number | null {
   return null;
 }
 
-function usageFrom(u: unknown): Pick<
-  UsageBits,
-  "prompt_tokens" | "completion_tokens" | "total_tokens"
-> {
+function usageFrom(
+  u: unknown,
+): Pick<UsageBits, "prompt_tokens" | "completion_tokens" | "total_tokens"> {
   if (!u || typeof u !== "object") {
     return { prompt_tokens: null, completion_tokens: null, total_tokens: null };
   }
@@ -172,16 +178,26 @@ export function logHour(d = new Date()): string {
   return d.toISOString().slice(0, 13);
 }
 
-export function targetUrl(baseUrl: string, restPath: string, search: string): string {
+export function targetUrl(
+  baseUrl: string,
+  restPath: string,
+  search: string,
+): string {
   const base = baseUrl.replace(/\/+$/, "");
-  const path = restPath === "/" ? "" : restPath.startsWith("/") ? restPath : `/${restPath}`;
+  const path =
+    restPath === "/"
+      ? ""
+      : restPath.startsWith("/")
+        ? restPath
+        : `/${restPath}`;
   return `${base}${path}${search}`;
 }
 
-export function redactHeaders(src: Headers | Record<string, string>): Record<string, string> {
+export function redactHeaders(
+  src: Headers | Record<string, string>,
+): Record<string, string> {
   const out: Record<string, string> = {};
-  const entries =
-    src instanceof Headers ? src.entries() : Object.entries(src);
+  const entries = src instanceof Headers ? src.entries() : Object.entries(src);
   for (const [k, v] of entries) {
     if (SECRET.test(k)) {
       const tail = v.length <= 4 ? "" : v.slice(-4);
@@ -215,7 +231,9 @@ function concat(chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-async function readStream(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function readStream(
+  stream: ReadableStream<Uint8Array>,
+): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   while (true) {
@@ -226,10 +244,14 @@ async function readStream(stream: ReadableStream<Uint8Array>): Promise<Uint8Arra
   return concat(chunks);
 }
 
-export function parseEndpointInput(name: unknown, base_url: unknown): { name: string; base_url: string } {
+export function parseEndpointInput(
+  name: unknown,
+  base_url: unknown,
+): { name: string; base_url: string } {
   const n = typeof name === "string" ? name.trim() : "";
   const u = typeof base_url === "string" ? base_url.trim() : "";
-  if (!NAME_RE.test(n) || RESERVED.has(n)) throw new Error(`invalid endpoint name: ${n}`);
+  if (!NAME_RE.test(n) || RESERVED.has(n))
+    throw new Error(`invalid endpoint name: ${n}`);
   let url: URL;
   try {
     url = new URL(u);
@@ -242,7 +264,9 @@ export function parseEndpointInput(name: unknown, base_url: unknown): { name: st
   return { name: n, base_url: u };
 }
 
-async function readEndpointsFile(path: string): Promise<Record<string, Endpoint>> {
+async function readEndpointsFile(
+  path: string,
+): Promise<Record<string, Endpoint>> {
   try {
     const raw = JSON.parse(await readFile(path, "utf8"));
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -252,7 +276,10 @@ async function readEndpointsFile(path: string): Promise<Record<string, Endpoint>
   }
 }
 
-async function writeEndpointsFile(path: string, endpoints: Record<string, Endpoint>) {
+async function writeEndpointsFile(
+  path: string,
+  endpoints: Record<string, Endpoint>,
+) {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(endpoints) + "\n");
 }
@@ -274,17 +301,22 @@ function appendLog(logDir: string, rec: LogRecord): Promise<void> {
   const file = join(logDir, `${logHour(new Date(rec.ts))}.jsonl`);
   const line = JSON.stringify(rec) + "\n";
   // ponytail: 전역 쓰기 큐. 파일별 락은 동시 요청이 많아지면.
-  writeChain = writeChain.then(async () => {
-    await mkdir(logDir, { recursive: true });
-    await appendFile(file, line);
-  }).catch((e) => {
-    console.error("log write failed", e);
-  });
+  writeChain = writeChain
+    .then(async () => {
+      await mkdir(logDir, { recursive: true });
+      await appendFile(file, line);
+    })
+    .catch((e) => {
+      console.error("log write failed", e);
+    });
   return writeChain;
 }
 
 // 목록 캐시는 메타만 보관 — request/response 본문을 통째로 메모리에 올리는 게 RAM 폭주 원인.
-const logCache = new Map<string, { size: number; mtimeMs: number; metas: ReturnType<typeof metaOf>[] }>();
+const logCache = new Map<
+  string,
+  { size: number; mtimeMs: number; metas: ReturnType<typeof metaOf>[] }
+>();
 
 type LogMeta = ReturnType<typeof metaOf>;
 
@@ -315,7 +347,11 @@ async function readLogs(logDir: string, hour: string): Promise<LogMeta[]> {
 }
 
 // 상세 보기용: 본문은 캐시하지 않고 파일에서 직접 찾음.
-async function readFullLog(logDir: string, hour: string, id: string): Promise<LogRecord | null> {
+async function readFullLog(
+  logDir: string,
+  hour: string,
+  id: string,
+): Promise<LogRecord | null> {
   let raw: string;
   try {
     raw = await readFile(join(logDir, `${hour}.jsonl`), "utf8");
@@ -397,8 +433,14 @@ async function handleApi(
   if (p === "/_api/logs") {
     const hour = url.searchParams.get("hour") || logHour();
     const endpoint = url.searchParams.get("endpoint") || "";
-    const limit = Math.min(Number(url.searchParams.get("limit") ?? 100) || 100, 500);
-    const offset = Math.max(Number(url.searchParams.get("offset") ?? 0) || 0, 0);
+    const limit = Math.min(
+      Number(url.searchParams.get("limit") ?? 100) || 100,
+      500,
+    );
+    const offset = Math.max(
+      Number(url.searchParams.get("offset") ?? 0) || 0,
+      0,
+    );
     let logs = await readLogs(cfg.log_dir, hour);
     if (endpoint) logs = logs.filter((l) => l.endpoint === endpoint);
     logs = logs.slice().reverse();
@@ -504,7 +546,13 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
   const [toClient, toLog] = upstream.body.tee();
   void readStream(toLog)
     .then((buf) => {
-      finish(upstream.status, resHeaders, new TextDecoder().decode(buf), null, stream);
+      finish(
+        upstream.status,
+        resHeaders,
+        new TextDecoder().decode(buf),
+        null,
+        stream,
+      );
     })
     .catch((e) => {
       finish(
@@ -516,18 +564,22 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
       );
     });
 
-  return new Response(toClient, { status: upstream.status, headers: outHeaders });
+  return new Response(toClient, {
+    status: upstream.status,
+    headers: outHeaders,
+  });
 }
 
 export async function start(override?: Partial<Config>) {
   const dataDir = join(process.cwd(), "data");
   const log_dir = override?.log_dir ?? join(dataDir, "logs");
-  const endpointsFile = override?.endpointsFile ?? join(dataDir, "endpoints.json");
+  const endpointsFile =
+    override?.endpointsFile ?? join(dataDir, "endpoints.json");
   const cfg: Config = {
     port: override?.port ?? 49342,
     log_dir,
     endpointsFile,
-    endpoints: override?.endpoints ?? await readEndpointsFile(endpointsFile),
+    endpoints: override?.endpoints ?? (await readEndpointsFile(endpointsFile)),
   };
   await mkdir(cfg.log_dir, { recursive: true });
   const htmlFile = Bun.file(join(import.meta.dir, "public", "index.html"));
@@ -545,7 +597,8 @@ export async function start(override?: Partial<Config>) {
           },
         });
       }
-      if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
+      if (url.pathname === "/favicon.ico")
+        return new Response(null, { status: 204 });
       if (url.pathname.startsWith("/_api/")) return handleApi(req, url, cfg);
       return proxy(req, url, cfg);
     },
