@@ -104,6 +104,7 @@
       }
       main {
         padding: 28px 32px 64px;
+        min-width: 0; /* 그리드 열이 타임라인 너비만큼 늘어나 페이지가 넘치는 것 방지 */
       }
       h1 {
         font-size: 20px;
@@ -119,25 +120,6 @@
         gap: 8px;
         align-items: center;
         margin-bottom: 12px;
-      }
-      .tabs {
-        display: flex;
-        gap: 4px;
-        flex: 1;
-        overflow-x: auto;
-        padding-bottom: 2px;
-      }
-      .tab {
-        white-space: nowrap;
-        flex: 0 0 auto;
-      }
-      .tab.on {
-        background: #f2f2f2;
-        color: #111;
-        border-color: #f2f2f2;
-      }
-      .tab.on:hover {
-        background: #fff;
       }
       .panel {
         background: var(--card);
@@ -290,6 +272,60 @@
         color: var(--bad);
         font-size: 13px;
       }
+      .tl-wrap {
+        overflow: auto;
+        max-height: 60vh;
+      }
+      .tl {
+        position: relative;
+        min-height: 120px;
+      }
+      .tl-inner {
+        position: relative;
+      }
+      .tl-ruler {
+        position: sticky;
+        top: 0;
+        height: 28px;
+        background: var(--card);
+        z-index: 2;
+        border-bottom: 1px solid var(--line);
+      }
+      .tick {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        border-left: 1px solid var(--line);
+        padding: 6px 0 0 4px;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .tl-body {
+        position: relative;
+      }
+      .lane {
+        position: absolute;
+        left: 0;
+        width: 100%;
+        height: 36px;
+        border-top: 1px solid var(--line);
+      }
+      .sess {
+        position: absolute;
+        height: 28px;
+        line-height: 26px;
+        border: 1px solid;
+        border-radius: 5px;
+        font-size: 11px;
+        padding: 0 6px;
+        cursor: pointer;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .sess:hover {
+        filter: brightness(1.4);
+      }
       @media (max-width: 800px) {
         .app {
           grid-template-columns: 1fr;
@@ -313,15 +349,33 @@
     <div class="app">
       <nav>
         <div class="logo">llm-api-logger</div>
-        <a href="#requests" id="nav-requests" class="active">Requests</a>
+        <a href="#overview" id="nav-overview" class="active">Overview</a>
+        <a href="#requests" id="nav-requests">Requests</a>
         <a href="#endpoints" id="nav-endpoints">Endpoints</a>
       </nav>
       <main>
+        <section id="view-overview">
+          <h1>Overview</h1>
+          <p class="sub" id="tl-summary">Loading…</p>
+          <div class="panel tl-wrap" id="tl-wrap">
+            <div class="tl" id="tl"></div>
+            <div id="tl-empty" class="empty" style="display: none">
+              No requests yet.
+            </div>
+          </div>
+        </section>
         <section id="view-requests">
           <h1>Requests</h1>
           <p class="sub" id="count">No requests yet</p>
           <div class="toolbar">
-            <div class="tabs" id="tabs"></div>
+            <select id="hour-select" title="Hour">
+              <option value="">Custom range →</option>
+            </select>
+            <input type="datetime-local" id="from" title="From" />
+            <span class="muted">–</span>
+            <input type="datetime-local" id="to" title="To" />
+            <button type="button" id="apply-range">Apply</button>
+            <button type="button" id="clear-range" class="link">Clear</button>
             <button type="button" id="show-all">Show all</button>
             <button type="button" id="refresh">Refresh</button>
           </div>
@@ -384,6 +438,7 @@
     <script>
       const $ = (id) => document.getElementById(id);
       let currentHour = "";
+      let currentRange = null; // {from, to}: UTC ISO, null이면 시간 탭 모드
       let loadVersion = 0;
       const esc = (s) =>
         String(s ?? "").replace(
@@ -443,11 +498,14 @@
       </tr>`;
 
       function setView() {
-        const ep = location.hash === "#endpoints";
-        $("view-requests").hidden = ep;
-        $("view-endpoints").hidden = !ep;
-        $("nav-requests").classList.toggle("active", !ep);
-        $("nav-endpoints").classList.toggle("active", ep);
+        const views = ["overview", "requests", "endpoints"];
+        const cur = views.includes(location.hash.slice(1))
+          ? location.hash.slice(1)
+          : "overview";
+        for (const v of views) {
+          $("view-" + v).hidden = v !== cur;
+          $("nav-" + v).classList.toggle("active", v === cur);
+        }
       }
 
       async function loadEndpoints() {
@@ -475,29 +533,37 @@
       async function loadHours() {
         const j = await fetch("/_api/hours").then((r) => r.json());
         const hours = j.hours || [];
-        $("tabs").innerHTML = hours
-          .map(
-            (k) =>
-              `<button type="button" class="tab${k === currentHour ? " on" : ""}" data-hour="${esc(k)}">${esc(hourLabel(k))}</button>`,
-          )
-          .join("");
+        $("hour-select").innerHTML =
+          `<option value="">Custom range →</option>` +
+          hours
+            .map(
+              (k) =>
+                `<option value="${esc(k)}"${k === currentHour && !currentRange ? " selected" : ""}>${esc(hourLabel(k))}</option>`,
+            )
+            .join("");
         return hours;
       }
 
-      // 탭: 해당 시간대 로그를 한 번에 최대 100개만 표시
-      async function load(hour) {
+      // hour: 시간 탭 모드에서 사용할 버킷, range: {from,to} 범위 모드(우선)
+      async function load(hour = currentHour, range = currentRange) {
         const version = ++loadVersion;
         currentHour = hour;
+        currentRange = range;
         const rows = $("rows");
         rows.innerHTML = "";
         $("empty").style.display = "none";
         $("count").textContent = "Loading…";
-        for (const b of document.querySelectorAll(".tab"))
-          b.classList.toggle("on", b.dataset.hour === hour);
+        $("hour-select").value = range ? "" : hour;
 
-        const data = await fetch(
-          "/_api/logs?hour=" + encodeURIComponent(hour) + "&limit=100",
-        ).then((r) => r.json());
+        const qs = range
+          ? "from=" +
+            encodeURIComponent(range.from) +
+            "&to=" +
+            encodeURIComponent(range.to)
+          : "hour=" + encodeURIComponent(hour);
+        const data = await fetch("/_api/logs?" + qs + "&limit=100").then((r) =>
+          r.json(),
+        );
         if (version !== loadVersion) return;
         const logs = data.logs || [];
         rows.innerHTML = logs.map(rowHtml).join("");
@@ -506,18 +572,21 @@
           : data.total > logs.length
             ? `Showing 100 of ${data.total}`
             : `${data.total} request${data.total === 1 ? "" : "s"}`;
+        $("empty").textContent = range
+          ? "No requests in this range."
+          : "No requests in this hour.";
         $("empty").style.display = data.total ? "none" : "block";
       }
 
       // 전체표시: 모든 시간대 로그를 페이지 단위로 이어서 전부 표시
       async function showAll() {
         const version = ++loadVersion;
+        currentRange = null;
         const rows = $("rows");
         rows.innerHTML = "";
         $("empty").style.display = "none";
         $("count").textContent = "Loading…";
-        for (const b of document.querySelectorAll(".tab"))
-          b.classList.remove("on");
+        $("hour-select").value = "";
 
         const hours = await loadHours();
         let count = 0;
@@ -538,6 +607,213 @@
           }
         }
         $("empty").style.display = count ? "none" : "block";
+      }
+
+      // ===== Overview 타임라인 =====
+      // 세션 판정: OpenAI API는 stateless — 이어지는 요청은 직전 응답(assistant 메시지)을
+      // history에 그대로 담아 보낸다. 요청의 cont_hash(마지막 assistant 메시지 해시)가
+      // 어느 세션의 마지막 응답 해시(resp_hash)와 같으면 그 세션의 연속 요청이다.
+      // ponytail: 짧은 응답(예: "Ok")이 여러 세션에서 동일하면 잘못 연결될 수 있다.
+      // ponytail: 고정 배율(분당 3px, 짧은 범위는 폭에 맞춰 확대). 줌이 필요해지면 휠 줌 추가.
+      const TL_PX_PER_MIN = 3;
+      const TL_ROW = 36;
+      // 최근 몇 시간부터 보여주고, 왼쪽 끝까지 스크롤하면 과거를 이어서 로드
+      const TL_INIT_HOURS = 3;
+      const TL_BATCH_HOURS = 4;
+      const tlState = { logs: [], pending: [], loading: false, t0: 0, pxPerMs: 0 };
+      const hue = (s) => {
+        let h = 0;
+        for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+        return h;
+      };
+      const toLocalInput = (ms) => {
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      };
+
+      async function fetchHourLogs(hour) {
+        const out = [];
+        let offset = 0;
+        while (true) {
+          const d = await fetch(
+            `/_api/logs?hour=${encodeURIComponent(hour)}&offset=${offset}&limit=500`,
+          ).then((r) => r.json());
+          const logs = d.logs || [];
+          for (const l of logs) out.push({ ...l, hour });
+          if (!d.has_more || !logs.length) break;
+          offset += logs.length;
+        }
+        return out;
+      }
+
+      async function loadMoreHours(n) {
+        if (tlState.loading || !tlState.pending.length) return 0;
+        tlState.loading = true;
+        const batch = tlState.pending.splice(0, n);
+        const logs = (await Promise.all(batch.map(fetchHourLogs))).flat();
+        tlState.logs = tlState.logs
+          .concat(logs)
+          .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+        tlState.loading = false;
+        return batch.length;
+      }
+
+      function buildSessions(logs) {
+        // 세션 연결은 시간/endpoint/모델이 아니라 대화 history의 직전 assistant 응답으로만 판정
+        const byResp = new Map(); // resp_hash -> 세션
+        const sessions = [];
+        for (const l of logs) {
+          // chat 대화가 아닌 트래픽(예: /models)은 타임라인에서 제외
+          if (!l.has_msgs && !l.cont_hash && !l.resp_hash) continue;
+          const t = Date.parse(l.ts);
+          let s = l.cont_hash ? byResp.get(l.cont_hash) : null;
+          if (!s) {
+            s = { start: t, end: t, logs: [] };
+            sessions.push(s);
+          }
+          s.end = Math.max(s.end, t + (l.duration_ms || 0));
+          s.logs.push(l);
+          if (l.resp_hash) byResp.set(l.resp_hash, s);
+        }
+        return sessions.sort((a, b) => a.start - b.start);
+      }
+
+      async function loadTimeline(force = false) {
+        if (force) {
+          tlState.logs = [];
+          tlState.pending = [];
+        }
+        if (!tlState.logs.length && !tlState.pending.length) {
+          const hours = await loadHours(); // 최신 순
+          tlState.pending = hours.slice();
+        }
+        const first = !tlState.logs.length;
+        $("tl-summary").textContent = "Loading…";
+        $("tl-empty").style.display = "none";
+        await loadMoreHours(first ? TL_INIT_HOURS : TL_BATCH_HOURS);
+        renderTimeline();
+        // 최신 데이터가 오른쪽 끝이므로 처음엔 맨 오른쪽에서 시작
+        if (first) {
+          $("tl-wrap").scrollLeft = 999999;
+          renderTimeline();
+        }
+        // 스크롤 전에도 최근 24시간치를 백그라운드에서 순차적으로 미리 로드
+        void preloadDay();
+      }
+
+      // 최근 24시간 범위의 남은 시간대를 백그라운드에서 순차 로드 (그 이전은 스크롤 시 로드)
+      async function preloadDay() {
+        const cutoff = Date.now() - 24 * 3600e3;
+        while (tlState.pending.length) {
+          if (Date.parse(tlState.pending[0] + ":00:00Z") < cutoff) break;
+          if (!(await loadMoreHours(1))) break;
+          renderPreservingAnchor();
+        }
+      }
+
+      // 다시 그린 후에도 보고 있던 시점(또는 오른쪽 끝)을 유지
+      function renderPreservingAnchor() {
+        const w = $("tl-wrap");
+        const prevT0 = tlState.t0;
+        const atRight = w.scrollLeft >= w.scrollWidth - w.clientWidth - 2;
+        renderTimeline();
+        if (prevT0 && tlState.t0 !== prevT0)
+          w.scrollLeft += (prevT0 - tlState.t0) * tlState.pxPerMs;
+        if (atRight) w.scrollLeft = 999999;
+      }
+
+      function renderTimeline() {
+        const tl = $("tl");
+        const sessions = buildSessions(tlState.logs);
+        const total = tlState.logs.length;
+        const more = tlState.pending.length ? " · scroll ← for older" : "";
+        $("tl-summary").textContent = sessions.length
+          ? `${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${total} requests · click a block to inspect${more}`
+          : tlState.pending.length
+            ? "Loading…"
+            : "No requests yet";
+        $("tl-empty").style.display =
+          sessions.length || tlState.pending.length ? "none" : "block";
+        if (!sessions.length) {
+          tl.innerHTML = "";
+          return;
+        }
+        const t0 = sessions[0].start;
+        const t1 = sessions[sessions.length - 1].end;
+        const duration = Math.max(t1 - t0, 60000);
+        const wrapW = document.querySelector(".tl-wrap").clientWidth || 800;
+        const pxPerMs = Math.max(wrapW / duration, TL_PX_PER_MIN / 60000);
+        tlState.t0 = t0;
+        tlState.pxPerMs = pxPerMs;
+        const width = Math.round(duration * pxPerMs) + 120;
+        const x = (t) => Math.round((t - t0) * pxPerMs) + 20;
+
+        const step =
+          [1, 5, 15, 30, 60, 180, 360, 720, 1440, 4320, 10080].find(
+            (m) => m * 60000 * pxPerMs >= 90,
+          ) || 10080;
+        let ticks = "";
+        for (
+          let t = Math.floor((t0 - 20000) / (step * 60000)) * step * 60000;
+          t <= t1 + 60000;
+          t += step * 60000
+        ) {
+          const d = new Date(t);
+          const lbl =
+            step >= 1440 || (d.getHours() === 0 && d.getMinutes() === 0)
+              ? `${d.getMonth() + 1}/${d.getDate()}`
+              : `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+          ticks += `<div class="tick" style="left:${x(t)}px">${esc(lbl)}</div>`;
+        }
+
+        // 현재 가로 뷰포트 밖의 세션은 레인 계산에서 제외해 빈 레인을 만들지 않는다.
+        const wrap = document.querySelector(".tl-wrap");
+        const visibleStart =
+          t0 + Math.max(0, wrap.scrollLeft - 20) / pxPerMs;
+        const visibleEnd =
+          t0 + (wrap.scrollLeft + wrap.clientWidth + 20) / pxPerMs;
+        const blockEndOf = (s) =>
+          s.start + Math.max(s.end - s.start, 6 / pxPerMs);
+        const visibleSessions = sessions.filter(
+          (s) => blockEndOf(s) >= visibleStart && s.start <= visibleEnd,
+        );
+
+        // 영상 편집 타임라인처럼 겹치는 세션만 새 레인으로 보낸다.
+        // 서로 겹치지 않는 세션은 같은 레인을 재사용하고, 각 세션 블록은 한 번만 그린다.
+        const laneEnds = [];
+        let blocks = "";
+        for (const s of visibleSessions) {
+          const sessionIndex = sessions.indexOf(s);
+          // 아주 짧은 세션도 화면에서 겹치지 않도록 실제 시간과 최소 표시 폭을 함께 반영
+          const blockEnd = blockEndOf(s);
+          const lane = laneEnds.findIndex(
+            (end) => end + 2 / pxPerMs <= s.start,
+          );
+          const track = lane < 0 ? laneEnds.length : lane;
+          laneEnds[track] = blockEnd;
+          // ponytail: 세션 색은 첫 요청의 endpoint 기준. 혼합 세션 색 구분은 필요해지면.
+          const ep = s.logs[0].endpoint;
+          const h = hue(ep);
+          const errs = s.logs.some((l) => !l.status || l.status >= 500);
+          const n = s.logs.length;
+          const tip = `${esc(ep)} · ${n} request${n === 1 ? "" : "s"} · ${fullTime(new Date(s.start).toISOString())} – ${fullTime(new Date(s.end).toISOString())}`;
+          blocks += `<div class="sess" data-fl="${toLocalInput(s.start - 60000)}" data-tl="${toLocalInput(s.end + 60000)}" data-from="${new Date(s.start - 60000).toISOString()}" data-to="${new Date(s.end + 60000).toISOString()}" style="left:${x(s.start)}px;width:${Math.max(x(blockEnd) - x(s.start), 6)}px;top:${track * TL_ROW + 4}px;background:hsl(${h} 25% 26%);border-color:${errs ? "var(--bad)" : `hsl(${h} 35% 45%)`}" title="${tip}">S${sessionIndex + 1} · ${esc(ep)} ×${n}</div>`;
+        }
+
+        const height = laneEnds.length * TL_ROW;
+        tl.innerHTML = `
+          <div class="tl-inner" style="width:${width}px">
+            <div class="tl-ruler" style="width:${width}px">${ticks}</div>
+            <div class="tl-body" style="height:${height}px">
+              ${laneEnds
+                .map(
+                  (_, i) =>
+                    `<div class="lane" style="top:${i * TL_ROW}px"></div>`,
+                )
+                .join("")}
+              ${blocks}
+            </div>
+          </div>`;
       }
 
       async function openRaw(id, hour) {
@@ -566,8 +842,9 @@
       async function boot() {
         const hours = await loadHours();
         await loadEndpoints();
-        await load(hours[0]);
         setView();
+        if (location.hash.slice(1) === "requests") await load(hours[0]);
+        else await loadTimeline();
       }
 
       $("epform").onsubmit = async (ev) => {
@@ -603,19 +880,63 @@
         const tr = ev.target.closest("tr");
         if (tr && tr.dataset.id) openRaw(tr.dataset.id, tr.dataset.hour);
       };
-      $("tabs").onclick = (ev) => {
-        const b = ev.target.closest(".tab");
-        if (b) load(b.dataset.hour);
+      $("hour-select").onchange = (e) => {
+        if (e.target.value) load(e.target.value, null);
+      };
+      // datetime-local(로컬 시간, 분 단위) → UTC ISO로 변환해 범위 조회
+      $("apply-range").onclick = () => {
+        const f = $("from").value;
+        const t = $("to").value;
+        if (!f || !t) return;
+        load("", {
+          from: new Date(f).toISOString(),
+          to: new Date(t).toISOString(),
+        });
+      };
+      $("clear-range").onclick = async () => {
+        $("from").value = "";
+        $("to").value = "";
+        const hours = await loadHours();
+        await load(hours[0], null);
+      };
+      // 왼쪽 끝까지 스크롤하면 과거 시간대를 이어서 로드 (보고 있던 시점은 그대로 유지)
+      $("tl-wrap").addEventListener("scroll", async () => {
+        const w = $("tl-wrap");
+        // 현재 뷰포트에 맞춰 보이는 레인만 다시 배치해 빈 레인을 숨긴다.
+        renderTimeline();
+        if (w.scrollLeft > 400 || tlState.loading || !tlState.pending.length)
+          return;
+        await loadMoreHours(TL_BATCH_HOURS);
+        renderPreservingAnchor();
+      });
+      // 타임라인 세션 블록 클릭 → Requests 탭에서 해당 세션 범위 조회
+      $("tl").onclick = (ev) => {
+        const b = ev.target.closest(".sess");
+        if (!b) return;
+        $("from").value = b.dataset.fl;
+        $("to").value = b.dataset.tl;
+        location.hash = "#requests";
+        load("", { from: b.dataset.from, to: b.dataset.to });
       };
       $("show-all").onclick = showAll;
-      $("refresh").onclick = () => load(currentHour);
+      $("refresh").onclick = () => load(currentHour, currentRange);
       $("close").onclick = close;
       $("mask").onclick = close;
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") close();
       });
-      window.addEventListener("hashchange", setView);
-      boot();
+      window.addEventListener("hashchange", async () => {
+        setView();
+        const v = location.hash.slice(1);
+        if (v === "overview") await loadTimeline();
+        // 세션 클릭 등으로 이미 로드 중이면 건드리지 않음 (경합 방지)
+        else if (
+          v === "requests" &&
+          !$("rows").children.length &&
+          $("count").textContent !== "Loading…"
+        )
+          await load((await loadHours())[0]);
+      });      boot();
     </script>
   </body>
 </html>

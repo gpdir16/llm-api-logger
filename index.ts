@@ -6,6 +6,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 
 const HOP = new Set([
@@ -62,6 +63,12 @@ export type LogRecord = {
   request_body: string;
   response_headers: Record<string, string>;
   response_body: string;
+  // 세션 연속 판정용: cont_hash = 요청 history의 마지막 assistant 메시지 해시,
+  // resp_hash = 이 요청의 응답(assistant 메시지) 해시. 다음 요청의 cont_hash가
+  // 이 값과 같으면 같은 대화의 연속 요청이다.
+  cont_hash?: string | null;
+  resp_hash?: string | null;
+  has_msgs?: boolean;
 };
 
 type UsageBits = {
@@ -71,6 +78,120 @@ type UsageBits = {
   total_tokens: number | null;
   error: string | null;
 };
+
+// ===== 세션 연속 판정 =====
+// OpenAI API는 stateless: 이어지는 요청은 직전 응답(assistant 메시지)을 messages에
+// 그대로 담아 보낸다. 따라서 "요청의 마지막 assistant 메시지"가 "직전 응답"과
+// 같으면 같은 대화의 연속이다. 본문 전체가 아닌 이 시그니처의 해시만 로그에 남긴다.
+function hash12(s: string): string {
+  return createHash("sha1").update(s).digest("hex").slice(0, 12);
+}
+
+// assistant 메시지를 클라이언트가 재전송하는 형태(content + tool_calls)로 정규화
+function assistantSig(m: {
+  content?: unknown;
+  tool_calls?: unknown;
+}): string {
+  const c = m?.content;
+  // ""와 null은 클라이언트 재전송 시 섞여 바뀌므로 동일하게 취급
+  const content =
+    c == null || c === "" ? "\u0001" : typeof c === "string" ? c : JSON.stringify(c);
+  const calls = Array.isArray(m?.tool_calls)
+    ? (m.tool_calls as Array<Record<string, any>>)
+        .map((t) => {
+          // arguments는 클라이언트가 JSON을 재직렬화(공백 제거)하므로 정규화 후 비교
+          const a = t.function?.arguments ?? "";
+          let norm = a;
+          if (typeof a === "string" && a) {
+            try {
+              norm = JSON.stringify(JSON.parse(a));
+            } catch {
+              // JSON이 아니면 원본 그대로
+            }
+          }
+          return `${t.id ?? ""}|${t.function?.name ?? ""}|${norm}`;
+        })
+        .join("|")
+    : "";
+  return `${content}\u0000${calls}`;
+}
+
+function lastAssistantMsg(msgs: unknown[]): Record<string, any> | null {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i] as Record<string, any> | null;
+    if (m && m.role === "assistant") return m;
+  }
+  return null;
+}
+
+// SSE 응답을 조립해 최종 assistant 메시지(content + tool_calls)로 만든다
+function streamAssistantMsg(body: string): Record<string, any> | null {
+  let content = "";
+  const tc = new Map<number, { id: string; name: string; args: string }>();
+  for (const line of body.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith("data:")) continue;
+    const data = t.slice(5).trim();
+    if (!data || data === "[DONE]") continue;
+    try {
+      const delta = (JSON.parse(data) as Record<string, any>)?.choices?.[0]
+        ?.delta;
+      if (!delta) continue;
+      if (typeof delta.content === "string") content += delta.content;
+      if (Array.isArray(delta.tool_calls)) {
+        for (const c of delta.tool_calls as Array<Record<string, any>>) {
+          const idx = typeof c.index === "number" ? c.index : 0;
+          const e = tc.get(idx) ?? { id: "", name: "", args: "" };
+          if (typeof c.id === "string" && c.id) e.id = c.id;
+          if (typeof c.function?.name === "string" && !e.name)
+            e.name = c.function.name;
+          if (typeof c.function?.arguments === "string")
+            e.args += c.function.arguments;
+          tc.set(idx, e);
+        }
+      }
+    } catch {
+      // SSE 조각이 JSON이 아니면 건너뜀
+    }
+  }
+  const tool_calls = [...tc.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, e]) => ({
+      id: e.id,
+      type: "function",
+      function: { name: e.name, arguments: e.args },
+    }));
+  if (!content && !tool_calls.length) return null;
+  return { content, tool_calls: tool_calls.length ? tool_calls : undefined };
+}
+
+export function sessionBits(reqBody: string, resBody: string, stream: boolean) {
+  let has_msgs = false;
+  let cont_hash: string | null = null;
+  let resp_hash: string | null = null;
+  try {
+    const j = JSON.parse(reqBody || "null");
+    if (j && Array.isArray(j.messages)) {
+      has_msgs = true;
+      const m = lastAssistantMsg(j.messages);
+      if (m) cont_hash = hash12(assistantSig(m));
+    }
+  } catch {
+    // 요청 본문이 JSON이 아니면 chat 대화가 아님
+  }
+  try {
+    const m = stream
+      ? streamAssistantMsg(resBody)
+      : (JSON.parse(resBody || "null")?.choices?.[0]?.message ?? null);
+    if (m) {
+      const sig = assistantSig(m);
+      if (sig !== "\u0000") resp_hash = hash12(sig);
+    }
+  } catch {
+    // 응답 파싱 실패 시 연결점 없음
+  }
+  return { cont_hash, resp_hash, has_msgs };
+}
 
 function num(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -292,6 +413,14 @@ function metaOf(rec: LogRecord) {
     response_headers: _s,
     ...rest
   } = rec;
+  // 구버전 기록(세션 해시 없음)은 읽을 때 계산 — 파일 캐시 갱신 시 1회만 비용 발생
+  if (
+    rest.cont_hash === undefined ||
+    rest.resp_hash === undefined ||
+    rest.has_msgs === undefined
+  ) {
+    Object.assign(rest, sessionBits(rec.request_body, rec.response_body, rec.stream));
+  }
   return rest;
 }
 
@@ -347,6 +476,27 @@ async function readLogs(logDir: string, hour: string): Promise<LogMeta[]> {
 }
 
 // 상세 보기용: 본문은 캐시하지 않고 파일에서 직접 찾음.
+// 시간 범위 조회: from/to(UTC ISO) 사이 로그를 시간 버킷 파일 단위로 읽어 합침.
+// 각 로그에 속한 버킷 hour를 태그해서 상세 조회 시 재사용.
+async function readRange(logDir: string, from: string, to: string) {
+  const out: (LogMeta & { hour: string })[] = [];
+  const fromMs = Date.parse(from);
+  const endMs = Date.parse(to);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(endMs)) return out;
+  const cur = new Date(fromMs);
+  cur.setUTCMinutes(0, 0, 0);
+  // ponytail: 버킷 상한 30일. 더 긴 범위가 필요해지면 그때 페이지네이션 검토.
+  for (let i = 0; i < 24 * 30 && cur.getTime() <= endMs; i++) {
+    const hour = cur.toISOString().slice(0, 13);
+    for (const m of await readLogs(logDir, hour)) {
+      const t = Date.parse(m.ts);
+      if (t >= fromMs && t <= endMs) out.push({ ...m, hour });
+    }
+    cur.setUTCHours(cur.getUTCHours() + 1);
+  }
+  return out;
+}
+
 async function readFullLog(
   logDir: string,
   hour: string,
@@ -432,6 +582,8 @@ async function handleApi(
   if (p === "/_api/hours") return json({ hours: await listHours(cfg.log_dir) });
   if (p === "/_api/logs") {
     const hour = url.searchParams.get("hour") || logHour();
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
     const endpoint = url.searchParams.get("endpoint") || "";
     const limit = Math.min(
       Number(url.searchParams.get("limit") ?? 100) || 100,
@@ -441,7 +593,10 @@ async function handleApi(
       Number(url.searchParams.get("offset") ?? 0) || 0,
       0,
     );
-    let logs = await readLogs(cfg.log_dir, hour);
+    let logs: LogMeta[] =
+      from && to
+        ? await readRange(cfg.log_dir, from, to)
+        : await readLogs(cfg.log_dir, hour);
     if (endpoint) logs = logs.filter((l) => l.endpoint === endpoint);
     logs = logs.slice().reverse();
     const page = logs.slice(offset, offset + limit);
@@ -514,6 +669,7 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
       request_body: reqBody,
       response_headers: resHeaders,
       response_body: resBody,
+      ...sessionBits(reqBody, resBody, stream),
     };
     void appendLog(cfg.log_dir, rec);
   };
