@@ -57,6 +57,7 @@ export type LogRecord = {
   prompt_tokens: number | null;
   completion_tokens: number | null;
   total_tokens: number | null;
+  cached_tokens?: number | null;
   stream: boolean;
   error: string | null;
   request_headers: Record<string, string>;
@@ -76,6 +77,7 @@ type UsageBits = {
   prompt_tokens: number | null;
   completion_tokens: number | null;
   total_tokens: number | null;
+  cached_tokens: number | null;
   error: string | null;
 };
 
@@ -203,19 +205,36 @@ function num(v: unknown): number | null {
 
 function usageFrom(
   u: unknown,
-): Pick<UsageBits, "prompt_tokens" | "completion_tokens" | "total_tokens"> {
+): Pick<
+  UsageBits,
+  "prompt_tokens" | "completion_tokens" | "total_tokens" | "cached_tokens"
+> {
   if (!u || typeof u !== "object") {
-    return { prompt_tokens: null, completion_tokens: null, total_tokens: null };
+    return {
+      prompt_tokens: null,
+      completion_tokens: null,
+      total_tokens: null,
+      cached_tokens: null,
+    };
   }
   const o = u as Record<string, unknown>;
   const prompt_tokens = num(o.prompt_tokens) ?? num(o.input_tokens);
   const completion_tokens = num(o.completion_tokens) ?? num(o.output_tokens);
+  const details = (v: unknown) =>
+    v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  const promptDetails = details(o.prompt_tokens_details);
+  const inputDetails = details(o.input_tokens_details);
+  const cached_tokens =
+    num(promptDetails?.cached_tokens) ??
+    num(inputDetails?.cached_tokens) ??
+    num(o.cached_tokens) ??
+    num(o.cache_read_input_tokens);
   const total_tokens =
     num(o.total_tokens) ??
     (prompt_tokens != null && completion_tokens != null
       ? prompt_tokens + completion_tokens
       : null);
-  return { prompt_tokens, completion_tokens, total_tokens };
+  return { prompt_tokens, completion_tokens, total_tokens, cached_tokens };
 }
 
 function bitsFromJson(j: Record<string, unknown>): UsageBits {
@@ -262,6 +281,7 @@ export function parseResponseMeta(body: string, stream: boolean): UsageBits {
     prompt_tokens: null,
     completion_tokens: null,
     total_tokens: null,
+    cached_tokens: null,
     error: null,
   };
   if (!body) return empty;
@@ -285,6 +305,7 @@ export function parseResponseMeta(body: string, stream: boolean): UsageBits {
         prompt_tokens: next.prompt_tokens ?? acc.prompt_tokens,
         completion_tokens: next.completion_tokens ?? acc.completion_tokens,
         total_tokens: next.total_tokens ?? acc.total_tokens,
+        cached_tokens: next.cached_tokens ?? acc.cached_tokens,
         error: next.error ?? acc.error,
       };
     } catch {
@@ -421,6 +442,12 @@ function metaOf(rec: LogRecord) {
   ) {
     Object.assign(rest, sessionBits(rec.request_body, rec.response_body, rec.stream));
   }
+  if (rest.cached_tokens === undefined) {
+    rest.cached_tokens = parseResponseMeta(
+      rec.response_body,
+      rec.stream,
+    ).cached_tokens;
+  }
   return rest;
 }
 
@@ -485,8 +512,8 @@ async function readRange(logDir: string, from: string, to: string) {
   if (!Number.isFinite(fromMs) || !Number.isFinite(endMs)) return out;
   const cur = new Date(fromMs);
   cur.setUTCMinutes(0, 0, 0);
-  // ponytail: 버킷 상한 30일. 더 긴 범위가 필요해지면 그때 페이지네이션 검토.
-  for (let i = 0; i < 24 * 30 && cur.getTime() <= endMs; i++) {
+  // ponytail: 30일 조회에 양 끝 시간 버킷을 포함하는 상한.
+  for (let i = 0; i < 24 * 31 && cur.getTime() <= endMs; i++) {
     const hour = cur.toISOString().slice(0, 13);
     for (const m of await readLogs(logDir, hour)) {
       const t = Date.parse(m.ts);
@@ -663,6 +690,7 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
       prompt_tokens: meta.prompt_tokens,
       completion_tokens: meta.completion_tokens,
       total_tokens: meta.total_tokens,
+      cached_tokens: meta.cached_tokens,
       stream,
       error: error ?? meta.error,
       request_headers: reqHeaders,
