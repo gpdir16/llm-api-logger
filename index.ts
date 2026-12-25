@@ -331,12 +331,27 @@ export function targetUrl(
   search: string,
 ): string {
   const base = baseUrl.replace(/\/+$/, "");
-  const path =
+  let path =
     restPath === "/"
       ? ""
       : restPath.startsWith("/")
         ? restPath
         : `/${restPath}`;
+  try {
+    const basePath = new URL(base).pathname.replace(/\/+$/, "");
+    if (basePath) {
+      if (path === basePath) path = "";
+      else if (path.startsWith(`${basePath}/`)) path = path.slice(basePath.length);
+    }
+    const version = basePath.match(/\/(v\d+)$/)?.[1];
+    if (version) {
+      const prefix = `/${version}`;
+      if (path === prefix) path = "";
+      else if (path.startsWith(`${prefix}/`)) path = path.slice(prefix.length);
+    }
+  } catch {
+    // base URL 검증은 엔드포인트 저장 시점에 끝난다
+  }
   return `${base}${path}${search}`;
 }
 
@@ -638,9 +653,39 @@ async function handleApi(
       return json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
   }
-  const del = p.match(/^\/_api\/endpoints\/([^/]+)$/);
-  if (del && req.method === "DELETE") {
-    const name = decodeURIComponent(del[1]);
+  const one = p.match(/^\/_api\/endpoints\/([^/]+)$/);
+  if (one && req.method === "PUT") {
+    const current = decodeURIComponent(one[1]);
+    if (!cfg.endpoints[current]) {
+      return json({ error: `unknown endpoint: ${current}` }, 404);
+    }
+    let body: { name?: unknown; base_url?: unknown; retry_count?: unknown };
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: "invalid json" }, 400);
+    }
+    try {
+      const { name, base_url, retry_count } = parseEndpointInput(
+        body.name,
+        body.base_url,
+        body.retry_count,
+      );
+      if (name !== current && cfg.endpoints[name]) {
+        return json({ error: `endpoint already exists: ${name}` }, 409);
+      }
+      if (name !== current) {
+        delete cfg.endpoints[current];
+      }
+      cfg.endpoints[name] = { base_url, retry_count };
+      await writeEndpointsFile(cfg.endpointsFile, cfg.endpoints);
+      return json({ ok: true, name, base_url, retry_count });
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  }
+  if (one && req.method === "DELETE") {
+    const name = decodeURIComponent(one[1]);
     delete cfg.endpoints[name];
     await writeEndpointsFile(cfg.endpointsFile, cfg.endpoints);
     return json({ ok: true });
@@ -675,10 +720,10 @@ async function handleApi(
       logs: page,
     });
   }
-  const one = p.match(/^\/_api\/logs\/([^/]+)$/);
-  if (one) {
+  const logOne = p.match(/^\/_api\/logs\/([^/]+)$/);
+  if (logOne) {
     const hour = url.searchParams.get("hour") || logHour();
-    const rec = await readFullLog(cfg.log_dir, hour, one[1]);
+    const rec = await readFullLog(cfg.log_dir, hour, logOne[1]);
     if (!rec) return json({ error: "not found" }, 404);
     return json(rec);
   }

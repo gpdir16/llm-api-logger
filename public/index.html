@@ -45,11 +45,15 @@
         height: 32px;
         padding: 0 10px;
       }
+      input[type="search"]::-webkit-search-cancel-button {
+        appearance: none;
+      }
       button {
         cursor: pointer;
       }
       button:hover,
-      select:hover {
+      select:hover,
+      input:hover {
         background: var(--hover);
       }
       button.primary {
@@ -59,6 +63,13 @@
       }
       button.primary:hover {
         background: #fff;
+      }
+      button.danger {
+        color: var(--bad);
+      }
+      button.danger:hover {
+        background: rgb(248 113 113 / 0.12);
+        border-color: var(--bad);
       }
       button.link {
         border: 0;
@@ -97,6 +108,10 @@
         display: block;
         padding: 8px 10px;
         color: var(--muted);
+        border-radius: 6px;
+      }
+      nav a:hover {
+        background: var(--hover);
       }
       nav a:hover,
       nav a.active {
@@ -104,7 +119,7 @@
       }
       main {
         padding: 28px 32px 64px;
-        min-width: 0; /* 그리드 열이 타임라인 너비만큼 늘어나 페이지가 넘치는 것 방지 */
+        min-width: 0;
       }
       h1 {
         font-size: 20px;
@@ -115,16 +130,10 @@
         color: var(--muted);
         margin: 0 0 20px;
       }
-      .overview-tools {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-        align-items: center;
-        margin-bottom: 12px;
-      }
       .periods {
         display: flex;
         gap: 4px;
+        flex-wrap: wrap;
       }
       .range-option.on {
         background: #f2f2f2;
@@ -160,7 +169,40 @@
         display: flex;
         gap: 8px;
         align-items: center;
+        flex-wrap: wrap;
         margin-bottom: 12px;
+      }
+      .toolbar .spacer {
+        flex: 1;
+      }
+      .filters {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .filters input[type="search"] {
+        flex: 1;
+        min-width: 200px;
+      }
+      .filters select {
+        min-width: 120px;
+      }
+      .filters label.check {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 8px;
+        color: var(--muted);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      .filters label.check input {
+        height: auto;
+        padding: 0;
+        margin: 0;
       }
       .panel {
         background: var(--card);
@@ -168,12 +210,20 @@
         border-radius: 8px;
         overflow: auto;
       }
-      .range-picker {
+      .panel table thead th {
+        position: sticky;
+        top: 0;
+        background: var(--card);
+        z-index: 1;
+      }
+      .modal {
         position: fixed;
-        z-index: 5;
+        z-index: 6;
         top: 50%;
         left: 50%;
-        width: min(680px, calc(100vw - 32px));
+        width: min(560px, calc(100vw - 32px));
+        max-height: calc(100vh - 32px);
+        overflow: auto;
         transform: translate(-50%, -50%);
         padding: 16px;
         background: var(--card);
@@ -181,62 +231,166 @@
         border-radius: 8px;
         box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
       }
-      .range-picker[hidden] {
+      .modal[hidden] {
         display: none;
       }
-      .range-picker-head,
-      .range-picker-foot,
-      .range-labels {
+      .modal-head,
+      .modal-foot {
         display: flex;
         justify-content: space-between;
         gap: 12px;
         align-items: center;
       }
-      .range-labels {
-        margin: 18px 0 8px;
+      .modal-foot {
+        margin-top: 16px;
         font-size: 12px;
       }
-      .range-track {
-        position: relative;
-        height: 36px;
-        margin: 8px 8px 16px;
-        background: var(--bg);
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        cursor: crosshair;
-        touch-action: none;
+      .modal-fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 12px;
+        margin: 12px 0;
       }
-      .range-window {
+      .modal-fields label {
+        display: grid;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .modal-fields label.full {
+        grid-column: 1 / -1;
+      }
+      .modal-fields input {
+        width: 100%;
+        min-width: 0;
+      }
+      .modal .err {
+        margin: 0;
+        min-height: 0;
+      }
+      .modal .hint {
+        margin: 0 0 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .confirm-body {
+        margin: 12px 0 0;
+        color: var(--muted);
+      }
+      .confirm-body strong {
+        color: var(--text);
+      }
+      .range-shortcuts {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .range-shortcuts button {
+        height: 26px;
+        padding: 0 8px;
+        font-size: 12px;
+      }
+      .range-readout {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .range-readout .small {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .range-slider {
+        position: relative;
+        height: 64px;
+        margin: 12px 0 6px;
+      }
+      .range-hist {
         position: absolute;
-        top: 5px;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 26px;
+        display: flex;
+        align-items: flex-end;
+        gap: 1px;
+      }
+      .range-hist span {
+        flex: 1;
+        min-height: 0;
+        border-radius: 1px 1px 0 0;
+        background: #3a3a3a;
+      }
+      .range-hist span.zero {
+        background: var(--line);
+      }
+      .range-rail {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 38px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+      }
+      .range-fill {
+        position: absolute;
+        top: 38px;
+        height: 4px;
+        border-radius: 2px;
+        background: #f2f2f2;
+      }
+      .range-slider input[type="range"] {
+        position: absolute;
+        left: 0;
+        top: 24px;
+        width: 100%;
+        height: 32px;
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        appearance: none;
+        pointer-events: none;
+      }
+      .range-slider input[type="range"]::-webkit-slider-runnable-track {
+        height: 32px;
+        background: transparent;
+        border: 0;
+      }
+      .range-slider input[type="range"]::-webkit-slider-thumb {
+        appearance: none;
+        pointer-events: auto;
+        width: 14px;
         height: 24px;
-        min-width: 16px;
-        background: #555;
-        border: 1px solid #aaa;
+        margin-top: 4px;
         border-radius: 4px;
+        background: #f2f2f2;
+        border: 1px solid #f2f2f2;
+        box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
         cursor: grab;
       }
-      .range-window:active {
-        cursor: grabbing;
+      .range-slider input[type="range"]::-moz-range-track {
+        height: 32px;
+        background: transparent;
+        border: 0;
       }
-      .range-handle {
-        position: absolute;
-        top: -6px;
+      .range-slider input[type="range"]::-moz-range-thumb {
+        pointer-events: auto;
         width: 14px;
-        height: 36px;
-        padding: 0;
+        height: 24px;
+        border-radius: 4px;
         background: #f2f2f2;
-        border-color: #f2f2f2;
-        border-radius: 3px;
+        border: 1px solid #f2f2f2;
+        cursor: grab;
       }
-      .range-handle[data-handle="from"] {
-        left: -7px;
-      }
-      .range-handle[data-handle="to"] {
-        right: -7px;
-      }
-      .range-picker-foot {
+      .range-scale {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
         font-size: 12px;
+        color: var(--muted);
       }
       table {
         width: 100%;
@@ -304,20 +458,14 @@
         text-align: center;
         color: var(--muted);
       }
-      .form {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
+      .panel .more {
+        display: none;
         padding: 12px;
-        border-bottom: 1px solid var(--line);
+        text-align: center;
+        border-top: 1px solid var(--line);
       }
-      .form input {
-        flex: 1;
-        min-width: 160px;
-      }
-      .form input.retry {
-        flex: 0 0 140px;
-        min-width: 0;
+      .panel .more[hidden] {
+        display: none;
       }
       .ep {
         display: flex;
@@ -329,6 +477,11 @@
       }
       .ep:last-child {
         border-bottom: 0;
+      }
+      .ep-actions {
+        display: flex;
+        gap: 8px;
+        flex-shrink: 0;
       }
       .mask {
         display: none;
@@ -387,70 +540,12 @@
         color: var(--bad);
         font-size: 13px;
       }
-      .tl-wrap {
-        overflow: auto;
-        max-height: 60vh;
-      }
-      .tl {
-        position: relative;
-        min-height: 120px;
-      }
-      .tl-inner {
-        position: relative;
-      }
-      .tl-ruler {
-        position: sticky;
-        top: 0;
-        height: 28px;
-        background: var(--card);
-        z-index: 2;
-        border-bottom: 1px solid var(--line);
-      }
-      .tick {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        border-left: 1px solid var(--line);
-        padding: 6px 0 0 4px;
-        font-size: 11px;
-        color: var(--muted);
-        white-space: nowrap;
-      }
-      .tl-body {
-        position: relative;
-      }
-      .lane {
-        position: absolute;
-        left: 0;
-        width: 100%;
-        height: 36px;
-        border-top: 1px solid var(--line);
-      }
-      .sess {
-        position: absolute;
-        height: 28px;
-        line-height: 26px;
-        border: 1px solid;
-        border-radius: 5px;
-        font-size: 11px;
-        padding: 0 6px;
-        cursor: pointer;
-        overflow: hidden;
-        white-space: nowrap;
-      }
-      .sess:hover {
-        filter: brightness(1.4);
-      }
       @media (max-width: 800px) {
         .app {
           grid-template-columns: 1fr;
         }
         .metrics {
           grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-        .overview-tools {
-          align-items: flex-start;
-          flex-direction: column;
         }
         nav {
           display: flex;
@@ -464,6 +559,10 @@
         main {
           padding: 16px;
         }
+        .ep {
+          flex-direction: column;
+          align-items: flex-start;
+        }
       }
     </style>
   </head>
@@ -471,24 +570,13 @@
     <div class="app">
       <nav>
         <div class="logo">llm-api-logger</div>
-        <a href="#overview" id="nav-overview" class="active">Overview</a>
-        <a href="#requests" id="nav-requests">Requests</a>
+        <a href="#requests" id="nav-requests" class="active">Requests</a>
         <a href="#endpoints" id="nav-endpoints">Endpoints</a>
       </nav>
       <main>
-        <section id="view-overview">
-          <h1>Overview</h1>
-          <p class="sub" id="tl-summary">Loading…</p>
-          <div class="overview-tools">
-            <div id="overview-ranges" class="periods" role="tablist" aria-label="Time range">
-              <button type="button" class="range-option on" data-range="today">Today</button>
-              <button type="button" class="range-option" data-range="7d">7 days</button>
-              <button type="button" class="range-option" data-range="30d">30 days</button>
-              <button type="button" class="range-option" data-range="all">All</button>
-              <button type="button" class="range-option" data-range="custom">Custom…</button>
-            </div>
-            <span class="muted" id="usage-range"></span>
-          </div>
+        <section id="view-requests">
+          <h1>Requests</h1>
+          <p class="sub" id="count">No requests yet</p>
           <div class="metrics" aria-live="polite">
             <div class="metric">
               <div class="metric-label">Total tokens</div>
@@ -507,16 +595,6 @@
               <div class="metric-value mono" id="metric-cache">—</div>
             </div>
           </div>
-          <div class="panel tl-wrap" id="tl-wrap">
-            <div class="tl" id="tl"></div>
-            <div id="tl-empty" class="empty" style="display: none">
-              No requests yet.
-            </div>
-          </div>
-        </section>
-        <section id="view-requests">
-          <h1>Requests</h1>
-          <p class="sub" id="count">No requests yet</p>
           <div class="toolbar">
             <div id="request-ranges" class="periods" role="tablist" aria-label="Time range">
               <button type="button" class="range-option on" data-range="today">Today</button>
@@ -526,7 +604,39 @@
               <button type="button" class="range-option" data-range="custom">Custom…</button>
             </div>
             <span class="muted" id="request-range"></span>
+            <span class="spacer"></span>
             <button type="button" id="refresh">Refresh</button>
+          </div>
+          <div class="filters">
+            <input type="search" id="filter-q" placeholder="Search path, model, error" aria-label="Search requests" />
+            <select id="filter-endpoint" aria-label="Endpoint">
+              <option value="">All endpoints</option>
+            </select>
+            <select id="filter-model" aria-label="Model">
+              <option value="">All request models</option>
+            </select>
+            <select id="filter-path" aria-label="Path">
+              <option value="">All paths</option>
+            </select>
+            <select id="filter-status" aria-label="Status">
+              <option value="">All statuses</option>
+              <option value="success">Success (2xx)</option>
+              <option value="429">429</option>
+              <option value="5xx">5xx</option>
+              <option value="network">Network error</option>
+              <option value="other">Other errors</option>
+            </select>
+            <select id="filter-method" aria-label="Method">
+              <option value="">All methods</option>
+            </select>
+            <select id="filter-duration" aria-label="Duration">
+              <option value="">Any duration</option>
+              <option value="lt1s">Under 1s</option>
+              <option value="1to10s">1-10s</option>
+              <option value="10to60s">10-60s</option>
+              <option value="gt60s">Over 60s</option>
+            </select>
+            <button type="button" id="filter-clear" hidden>Clear filters</button>
           </div>
           <div class="panel">
             <table>
@@ -546,6 +656,9 @@
               <tbody id="rows"></tbody>
             </table>
             <div id="empty" class="empty">No requests in this hour.</div>
+            <div class="more" id="more">
+              <button type="button" id="more-btn">Show more</button>
+            </div>
           </div>
         </section>
         <section id="view-endpoints" hidden>
@@ -554,50 +667,92 @@
             Use <span class="mono" id="origin-hint"></span>/{name} as the client
             base URL.
           </p>
+          <div class="toolbar">
+            <button type="button" class="primary" id="ep-add">Add endpoint</button>
+          </div>
           <div class="panel">
-            <form id="epform" class="form">
-              <input id="ep-name" placeholder="Name" required />
-              <input id="ep-url"
-                placeholder="https://api.openai.com/v1"
-                required
-              />
-              <input
-                id="ep-retry"
-                class="retry"
-                type="number"
-                min="1"
-                max="256"
-                step="1"
-                value="3"
-                placeholder="Retries (1-256)"
-                aria-label="Retry count"
-              />
-              <button class="primary" type="submit">Add</button>
-            </form>
-            <p class="err" id="ep-err" style="padding: 0 12px"></p>
             <div id="eplist"></div>
           </div>
         </section>
       </main>
     </div>
-    <div class="range-picker" id="range-picker" hidden>
-      <div class="range-picker-head">
+    <div class="modal" id="range-picker" hidden>
+      <div class="modal-head">
         <strong>Custom range</strong>
         <button type="button" class="link" id="range-cancel">Cancel</button>
       </div>
-      <div class="range-labels">
-        <span id="range-from-label"></span>
-        <span id="range-to-label"></span>
+      <div class="range-shortcuts">
+        <button type="button" data-quick="1h">Last hour</button>
+        <button type="button" data-quick="today">Today</button>
+        <button type="button" data-quick="24h">Last 24 hours</button>
+        <button type="button" data-quick="7d">Last 7 days</button>
       </div>
-      <div class="range-track" id="range-track">
-        <div class="range-window" id="range-window">
-          <button type="button" class="range-handle" data-handle="from" aria-label="Start"></button>
-          <button type="button" class="range-handle" data-handle="to" aria-label="End"></button>
+      <div class="range-readout">
+        <div>
+          <div class="small">From</div>
+          <div class="mono" id="range-from-label"></div>
+        </div>
+        <div>
+          <div class="small">To</div>
+          <div class="mono" id="range-to-label"></div>
         </div>
       </div>
-      <div class="range-picker-foot">
-        <span class="muted">Drag either handle, or drag the selected range.</span>
+      <div class="range-slider" id="range-slider">
+        <div class="range-hist" id="range-hist"></div>
+        <div class="range-rail"></div>
+        <div class="range-fill" id="range-fill"></div>
+        <input type="range" id="range-from-input" aria-label="Range start" />
+        <input type="range" id="range-to-input" aria-label="Range end" />
+      </div>
+      <div class="range-scale">
+        <span id="range-min-label"></span>
+        <span id="range-duration"></span>
+        <span id="range-max-label"></span>
+      </div>
+      <div class="modal-foot">
+        <span class="muted">Drag the handles. Arrow keys move by a minute.</span>
         <button type="button" class="primary" id="range-apply">Apply</button>
+      </div>
+    </div>
+    <div class="modal" id="ep-modal" hidden>
+      <div class="modal-head">
+        <strong id="ep-title">Add endpoint</strong>
+        <button type="button" class="link" id="ep-cancel">Cancel</button>
+      </div>
+      <form id="epform">
+        <div class="modal-fields">
+          <label>
+            Name
+            <input id="ep-name" placeholder="e.g. openrouter" required />
+          </label>
+          <label>
+            Retries
+            <input id="ep-retry" type="number" min="1" max="256" step="1" value="3" required />
+          </label>
+          <label class="full">
+            Base URL
+            <input id="ep-url" placeholder="https://api.openai.com/v1" required />
+          </label>
+        </div>
+        <p class="hint" id="ep-hint" hidden>
+          Renaming changes the client base URL. Existing clients using the old name will get 404.
+        </p>
+        <p class="err" id="ep-err"></p>
+        <div class="modal-foot">
+          <span></span>
+          <button class="primary" type="submit" id="ep-submit">Add</button>
+        </div>
+      </form>
+    </div>
+    <div class="modal" id="confirm-modal" hidden>
+      <div class="modal-head">
+        <strong id="confirm-title">Remove endpoint</strong>
+        <button type="button" class="link" id="confirm-cancel">Cancel</button>
+      </div>
+      <p class="confirm-body" id="confirm-body"></p>
+      <div class="modal-foot">
+        <span></span>
+        <button type="button" class="danger" id="confirm-ok">Remove</button>
       </div>
     </div>
     <div class="mask" id="mask"></div>
@@ -650,7 +805,6 @@
           : typeof v === "string"
             ? v
             : JSON.stringify(v, null, 2);
-      // UTC timestamp → 사용자 로컬 시간으로 표시 (요구사항: 사용자 시간대 기준)
       const p2 = (n) => String(n).padStart(2, "0");
       const time = (ts) => {
         const d = new Date(ts);
@@ -660,6 +814,8 @@
       const number = new Intl.NumberFormat();
       let rangeVersion = 0;
       let selectedRange = null;
+      let pageLimit = 100;
+      const filters = { q: "", endpoint: "", model: "", path: "", status: "", method: "", duration: "" };
       const allLogsState = {
         hours: [],
         logs: [],
@@ -667,6 +823,7 @@
         ready: false,
         promise: null,
       };
+      const endpointCache = { name: "", list: [], promise: null };
 
       function rangeFor(kind) {
         const to = new Date();
@@ -688,7 +845,7 @@
       function rangeLabel(range) {
         return `${new Date(range.from).toLocaleString()} – ${new Date(range.to).toLocaleString()}`;
       }
-      function filteredLogs() {
+      function logsForRange() {
         const from = Date.parse(selectedRange.from);
         const to = Date.parse(selectedRange.to);
         return allLogsState.logs.filter((l) => {
@@ -696,10 +853,95 @@
           return t >= from && t <= to;
         });
       }
+      function matchesStatus(l) {
+        const s = l.status || 0;
+        if (filters.status === "success") return s >= 200 && s < 300;
+        if (filters.status === "429") return s === 429;
+        if (filters.status === "5xx") return s >= 500;
+        if (filters.status === "network") return s === 0;
+        if (filters.status === "other")
+          return s > 0 && s !== 429 && !(s >= 200 && s < 300) && s < 500;
+        return true;
+      }
+      function matchesDuration(l) {
+        const ms = l.duration_ms ?? 0;
+        if (filters.duration === "lt1s") return ms < 1000;
+        if (filters.duration === "1to10s") return ms >= 1000 && ms < 10000;
+        if (filters.duration === "10to60s") return ms >= 10000 && ms < 60000;
+        if (filters.duration === "gt60s") return ms >= 60000;
+        return true;
+      }
+      function filteredLogs() {
+        const q = filters.q.trim().toLowerCase();
+        return logsForRange().filter((l) => {
+          if (filters.endpoint && l.endpoint !== filters.endpoint) return false;
+          if (filters.model && (l.request_model || l.response_model) !== filters.model)
+            return false;
+          if (filters.path && l.path !== filters.path) return false;
+          if (filters.method && l.method !== filters.method) return false;
+          if (!matchesStatus(l) || !matchesDuration(l)) return false;
+          if (!q) return true;
+          const hay = [
+            l.endpoint,
+            l.method,
+            l.path,
+            l.request_model,
+            l.response_model,
+            l.status,
+            l.error,
+          ]
+            .filter((v) => v != null)
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        });
+      }
+      function hasActiveFilters() {
+        return Object.values(filters).some((v) => v);
+      }
+      function updateFilterControls() {
+        $("filter-clear").hidden = !hasActiveFilters();
+      }
+      function fillSelect(id, values, placeholder) {
+        const select = $(id);
+        const current = select.value;
+        select.innerHTML =
+          `<option value="">${placeholder}</option>` +
+          values
+            .map((v) => `<option value="${esc(v)}">${esc(v)}</option>`)
+            .join("");
+        if (current && values.includes(current)) select.value = current;
+        else select.value = "";
+      }
+      function populateFilters() {
+        const logs = allLogsState.logs;
+        const epNames = new Set(endpointCache.list.map((e) => e.name));
+        for (const l of logs) epNames.add(l.endpoint);
+        fillSelect("filter-endpoint", [...epNames].sort(), "All endpoints");
+        const models = new Set();
+        const paths = new Set();
+        const methods = new Set();
+        for (const l of logs) {
+          if (l.request_model) models.add(l.request_model);
+          if (l.response_model) models.add(l.response_model);
+          if (l.path) paths.add(l.path);
+          if (l.method) methods.add(l.method);
+        }
+        fillSelect("filter-model", [...models].sort(), "All models");
+        fillSelect("filter-path", [...paths].sort(), "All paths");
+        fillSelect("filter-method", [...methods].sort(), "All methods");
+        for (const key of ["endpoint", "model", "path", "method"]) {
+          const select = $("filter-" + key);
+          if (![...select.options].some((o) => o.value === filters[key])) {
+            filters[key] = "";
+            select.value = "";
+          }
+        }
+        updateFilterControls();
+      }
       function updateRangeControls() {
         for (const b of document.querySelectorAll(".range-option"))
           b.classList.toggle("on", b.dataset.range === selectedRange.kind);
-        $("usage-range").textContent = rangeLabel(selectedRange);
         $("request-range").textContent = rangeLabel(selectedRange);
       }
 
@@ -739,27 +981,32 @@
         <td class="mono" title="${esc(r.method)} ${esc(r.path)}">${esc(r.method)} ${esc(r.path)}</td>
         <td class="mono">${esc(r.request_model || "—")}</td>
         <td class="mono">${esc(r.response_model || "—")}</td>
-        <td class="${st(r.status)}">${r.status || "—"}</td>
+        <td class="${st(r.status)}" title="${esc(r.error || "")}">${r.status || "—"}</td>
         <td class="muted">${dur(r.duration_ms)}</td>
         <td class="mono">${tokens(r)}</td>
         <td class="muted mono">${r.attempt ?? 1}</td>
       </tr>`;
 
       function setView() {
-        const views = ["overview", "requests", "endpoints"];
-        const cur = views.includes(location.hash.slice(1))
-          ? location.hash.slice(1)
-          : "overview";
+        const views = ["requests", "endpoints"];
+        let cur = location.hash.slice(1);
+        if (!views.includes(cur)) cur = "requests";
+        if (location.hash !== "#" + cur) history.replaceState(null, "", "#" + cur);
         for (const v of views) {
           $("view-" + v).hidden = v !== cur;
           $("nav-" + v).classList.toggle("active", v === cur);
         }
       }
 
+      async function fetchEndpoints() {
+        const j = await fetch("/_api/endpoints").then((r) => r.json());
+        endpointCache.list = j.endpoints || [];
+        populateFilters();
+        return endpointCache.list;
+      }
+
       async function loadEndpoints() {
-        const list =
-          (await fetch("/_api/endpoints").then((r) => r.json())).endpoints ||
-          [];
+        const list = await fetchEndpoints();
         $("origin-hint").textContent = location.origin;
         $("eplist").innerHTML = list.length
           ? list
@@ -772,84 +1019,15 @@
             <div class="muted">${esc(e.base_url)}</div>
             <div class="muted">Retries: ${esc(e.retry_count)}</div>
           </div>
-          <button type="button" data-del="${esc(e.name)}">Remove</button>
+          <div class="ep-actions">
+            <button type="button" data-edit="${esc(e.name)}">Edit</button>
+            <button type="button" class="danger" data-del="${esc(e.name)}">Remove</button>
+          </div>
         </div>`,
               )
               .join("")
           : `<div class="empty">No endpoints yet.</div>`;
       }
-
-      async function loadAllLogs() {
-        if (allLogsState.ready) return allLogsState.logs;
-        if (allLogsState.promise) return allLogsState.promise;
-        allLogsState.promise = (async () => {
-          const j = await fetch("/_api/hours").then((r) => r.json());
-          allLogsState.hours = j.hours || [];
-          allLogsState.logs = [];
-          for (let i = 0; i < allLogsState.hours.length; i++) {
-            const hour = allLogsState.hours[i];
-            allLogsState.logs.push(...(await fetchHourLogs(hour)));
-            allLogsState.logs.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-            $("tl-summary").textContent =
-              `Loading timeline… ${i + 1}/${allLogsState.hours.length}`;
-          }
-          allLogsState.ready = true;
-          return allLogsState.logs;
-        })();
-        return allLogsState.promise;
-      }
-
-      async function loadRequests() {
-        const version = ++loadVersion;
-        const rows = $("rows");
-        rows.innerHTML = "";
-        $("empty").style.display = "none";
-        $("count").textContent = "Loading…";
-        await loadAllLogs();
-        const logs = filteredLogs().slice().reverse();
-        if (version !== loadVersion) return;
-        const page = logs.slice(0, 100);
-        rows.innerHTML = page.map(rowHtml).join("");
-        $("count").textContent = !logs.length
-          ? "No requests yet"
-          : logs.length > page.length
-            ? `Showing 100 of ${logs.length}`
-            : `${logs.length} request${logs.length === 1 ? "" : "s"}`;
-        $("empty").textContent = "No requests in this range.";
-        $("empty").style.display = logs.length ? "none" : "block";
-      }
-
-      async function applySelectedRange() {
-        updateRangeControls();
-        await loadAllLogs();
-        if (selectedRange.kind === "all") selectedRange = rangeFor("all");
-        updateRangeControls();
-        tlState.logs = filteredLogs();
-        renderTimeline();
-        $("tl-wrap").scrollLeft = 999999;
-        await loadUsage();
-        if (location.hash.slice(1) === "requests") await loadRequests();
-      }
-
-      // ===== Overview 타임라인 =====
-      // 세션 판정: OpenAI API는 stateless — 이어지는 요청은 직전 응답(assistant 메시지)을
-      // history에 그대로 담아 보낸다. 요청의 cont_hash(마지막 assistant 메시지 해시)가
-      // 어느 세션의 마지막 응답 해시(resp_hash)와 같으면 그 세션의 연속 요청이다.
-      // ponytail: 짧은 응답(예: "Ok")이 여러 세션에서 동일하면 잘못 연결될 수 있다.
-      // ponytail: 고정 배율(분당 3px, 짧은 범위는 폭에 맞춰 확대). 줌이 필요해지면 휠 줌 추가.
-      const TL_PX_PER_MIN = 3;
-      const TL_ROW = 36;
-      // 모든 시간 버킷은 최초 진입 시 백그라운드에서 순차 로드하고, 로딩 완료 후 한 번만 그린다.
-      const tlState = { logs: [], t0: 0, pxPerMs: 0 };
-      const hue = (s) => {
-        let h = 0;
-        for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
-        return h;
-      };
-      const toLocalInput = (ms) => {
-        const d = new Date(ms);
-        return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
-      };
 
       async function fetchHourLogs(hour) {
         const out = [];
@@ -866,127 +1044,61 @@
         return out;
       }
 
-      function buildSessions(logs) {
-        // 세션 연결은 대화 history의 직전 assistant 응답으로 판정한다.
-        // 같은 대화라도 30분 이상 멈췄다가 재개되면 타임라인에서는 새 블록으로 나눈다.
-        const SESSION_GAP = 30 * 60 * 1000;
-        const byResp = new Map(); // resp_hash -> 세션
-        const sessions = [];
-        for (const l of logs) {
-          // chat 대화가 아닌 트래픽(예: /models)은 타임라인에서 제외
-          if (!l.has_msgs && !l.cont_hash && !l.resp_hash) continue;
-          const t = Date.parse(l.ts);
-          const previous = l.cont_hash ? byResp.get(l.cont_hash) : null;
-          let s = previous && t - previous.end <= SESSION_GAP ? previous : null;
-          if (!s) {
-            s = { start: t, end: t, logs: [] };
-            sessions.push(s);
+      async function loadAllLogs() {
+        if (allLogsState.ready) return allLogsState.logs;
+        if (allLogsState.promise) return allLogsState.promise;
+        allLogsState.promise = (async () => {
+          const j = await fetch("/_api/hours").then((r) => r.json());
+          allLogsState.hours = j.hours || [];
+          allLogsState.logs = [];
+          for (let i = 0; i < allLogsState.hours.length; i++) {
+            const hour = allLogsState.hours[i];
+            allLogsState.logs.push(...(await fetchHourLogs(hour)));
+            allLogsState.logs.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+            $("count").textContent = `Loading… ${i + 1}/${allLogsState.hours.length}`;
           }
-          s.end = Math.max(s.end, t + (l.duration_ms || 0));
-          s.logs.push(l);
-          if (l.resp_hash) byResp.set(l.resp_hash, s);
-        }
-        return sessions.sort((a, b) => a.start - b.start);
+          allLogsState.ready = true;
+          populateFilters();
+          return allLogsState.logs;
+        })();
+        return allLogsState.promise;
       }
 
-      async function loadTimeline() {
-        $("tl-summary").textContent = "Loading timeline…";
-        $("tl-empty").style.display = "none";
+      async function loadRequests() {
+        const version = ++loadVersion;
+        const rows = $("rows");
+        rows.innerHTML = "";
+        $("empty").style.display = "none";
+        $("more").hidden = true;
+        $("count").textContent = "Loading…";
         await loadAllLogs();
-        tlState.logs = filteredLogs();
-        renderTimeline();
-        // 최신 데이터가 오른쪽 끝이므로 처음엔 맨 오른쪽에서 시작
-        $("tl-wrap").scrollLeft = 999999;
+        const logs = filteredLogs().slice().reverse();
+        if (version !== loadVersion) return;
+        const page = logs.slice(0, pageLimit);
+        rows.innerHTML = page.map(rowHtml).join("");
+        $("count").textContent = !logs.length
+          ? "No requests yet"
+          : logs.length > page.length
+            ? `Showing ${page.length} of ${logs.length}`
+            : `${logs.length} request${logs.length === 1 ? "" : "s"}`;
+        $("empty").textContent = "No requests in this range.";
+        $("empty").style.display = logs.length ? "none" : "block";
+        $("more").hidden = logs.length <= page.length;
       }
 
-      function renderTimeline() {
-        const tl = $("tl");
-        const sessions = buildSessions(tlState.logs);
-        const total = tlState.logs.length;
-        $("tl-summary").textContent = sessions.length
-          ? `${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${total} requests · click a block to inspect`
-          : "No requests yet";
-        $("tl-empty").style.display = sessions.length ? "none" : "block";
-        if (!sessions.length) {
-          tl.innerHTML = "";
-          return;
-        }
-        // 타임라인 축도 선택한 범위를 넘지 않는다.
-        const t0 = Math.min(sessions[0].start, Date.parse(selectedRange.from));
-        const t1 = Math.max(
-          sessions[sessions.length - 1].end,
-          Date.parse(selectedRange.to),
-        );
-        const duration = Math.max(t1 - t0, 60000);
-        const wrapW = document.querySelector(".tl-wrap").clientWidth || 800;
-        const pxPerMs = Math.max(wrapW / duration, TL_PX_PER_MIN / 60000);
-        tlState.t0 = t0;
-        tlState.pxPerMs = pxPerMs;
-        const width = Math.round(duration * pxPerMs) + 120;
-        const x = (t) => Math.round((t - t0) * pxPerMs) + 20;
-
-        const step =
-          [1, 5, 15, 30, 60, 180, 360, 720, 1440, 4320, 10080].find(
-            (m) => m * 60000 * pxPerMs >= 90,
-          ) || 10080;
-        let ticks = "";
-        for (
-          let t = Math.floor((t0 - 20000) / (step * 60000)) * step * 60000;
-          t <= t1 + 60000;
-          t += step * 60000
-        ) {
-          const d = new Date(t);
-          const lbl =
-            step >= 1440 || (d.getHours() === 0 && d.getMinutes() === 0)
-              ? `${d.getMonth() + 1}/${d.getDate()}`
-              : `${p2(d.getHours())}:${p2(d.getMinutes())}`;
-          ticks += `<div class="tick" style="left:${x(t)}px">${esc(lbl)}</div>`;
-        }
-
-        // 세션 전체를 같은 레인에 고정한다. 가로스크롤만으로 레인/높이가 바뀌지 않는다.
-        // 최신 세션부터 배치해 과거 데이터를 추가 로드해도 최신 블록의 위치를 유지한다.
-        const blockEndOf = (s) =>
-          s.start + Math.max(s.end - s.start, 6 / pxPerMs);
-        const laneStarts = [];
-        const laneBySession = new Map();
-        for (const s of [...sessions].sort((a, b) => b.start - a.start)) {
-          const blockEnd = blockEndOf(s);
-          const lane = laneStarts.findIndex(
-            (start) => blockEnd + 2 / pxPerMs <= start,
-          );
-          const track = lane < 0 ? laneStarts.length : lane;
-          laneStarts[track] = s.start;
-          laneBySession.set(s, track);
-        }
-
-        let blocks = "";
-        for (const [sessionIndex, s] of sessions.entries()) {
-          const track = laneBySession.get(s);
-          // 아주 짧은 세션도 화면에서 겹치지 않도록 실제 시간과 최소 표시 폭을 함께 반영
-          const blockEnd = blockEndOf(s);
-          // ponytail: 세션 색은 첫 요청의 endpoint 기준. 혼합 세션 색 구분은 필요해지면.
-          const ep = s.logs[0].endpoint;
-          const h = hue(ep);
-          const errs = s.logs.some((l) => !l.status || l.status >= 500);
-          const n = s.logs.length;
-          const tip = `${esc(ep)} · ${n} request${n === 1 ? "" : "s"} · ${fullTime(new Date(s.start).toISOString())} – ${fullTime(new Date(s.end).toISOString())}`;
-          blocks += `<div class="sess" data-fl="${toLocalInput(s.start - 60000)}" data-tl="${toLocalInput(s.end + 60000)}" data-from="${new Date(s.start - 60000).toISOString()}" data-to="${new Date(s.end + 60000).toISOString()}" style="left:${x(s.start)}px;width:${Math.max(x(blockEnd) - x(s.start), 6)}px;top:${track * TL_ROW + 4}px;background:hsl(${h} 25% 26%);border-color:${errs ? "var(--bad)" : `hsl(${h} 35% 45%)`}" title="${tip}">S${sessionIndex + 1} · ${esc(ep)} ×${n}</div>`;
-        }
-
-        const height = laneStarts.length * TL_ROW;
-        tl.innerHTML = `
-          <div class="tl-inner" style="width:${width}px">
-            <div class="tl-ruler" style="width:${width}px">${ticks}</div>
-            <div class="tl-body" style="height:${height}px">
-              ${laneStarts
-                .map(
-                  (_, i) =>
-                    `<div class="lane" style="top:${i * TL_ROW}px"></div>`,
-                )
-                .join("")}
-              ${blocks}
-            </div>
-          </div>`;
+      async function applySelectedRange() {
+        pageLimit = 100;
+        updateRangeControls();
+        await loadAllLogs();
+        if (selectedRange.kind === "all") selectedRange = rangeFor("all");
+        updateRangeControls();
+        await loadUsage();
+        await loadRequests();
+      }
+      async function applyFilters() {
+        pageLimit = 100;
+        await loadUsage();
+        await loadRequests();
       }
 
       async function openRaw(id, hour) {
@@ -997,7 +1109,7 @@
         const rec = await res.json();
         $("d-title").textContent = `${rec.method} ${rec.path}`;
         $("d-meta").textContent =
-          `${rec.endpoint} · ${rec.status || "failed"} · ${dur(rec.duration_ms)} · ${tokens(rec)}`;
+          `${rec.endpoint} · ${rec.status || "failed"} · ${dur(rec.duration_ms)} · attempt ${rec.attempt ?? 1} · ${tokens(rec)}`;
         $("req").textContent =
           raw(rec.request_headers) + "\n\n" + raw(rec.request_body);
         $("res").textContent =
@@ -1013,98 +1125,153 @@
       }
 
       let pickerDraft = null;
-      let pickerDrag = null;
-      const MIN_RANGE = 60 * 1000;
+      const MINUTE_MS = 60 * 1000;
+      const MIN_RANGE_MS = MINUTE_MS;
+      const HOUR_MS = 3600 * 1000;
+      const DAY_MS = 24 * HOUR_MS;
+      const fromInput = $("range-from-input");
+      const toInput = $("range-to-input");
 
       function rangeBounds() {
         const first = allLogsState.logs[0];
         const last = allLogsState.logs[allLogsState.logs.length - 1];
-        const max = Math.max(Date.now(), last ? Date.parse(last.ts) : 0);
-        const min = first ? Date.parse(first.ts) : max - 30 * 86400e3;
-        return { min, max: Math.max(max, min + MIN_RANGE) };
+        const now = Date.now();
+        const rawMax = Math.max(now, last ? Date.parse(last.ts) : 0);
+        const rawMin = first
+          ? Math.min(Date.parse(first.ts), rawMax - MIN_RANGE_MS)
+          : rawMax - 30 * DAY_MS;
+        const min = Math.floor(rawMin / MINUTE_MS) * MINUTE_MS;
+        const max = Math.max(
+          Math.ceil(rawMax / MINUTE_MS) * MINUTE_MS,
+          min + MIN_RANGE_MS,
+        );
+        return { min, max };
       }
       function clampRange(from, to, bounds) {
-        const length = Math.max(MIN_RANGE, to - from);
-        from = Math.max(bounds.min, Math.min(from, bounds.max - length));
-        return { from, to: Math.min(bounds.max, from + length) };
+        const length = Math.max(MIN_RANGE_MS, to - from);
+        const start = Math.max(bounds.min, Math.min(from, bounds.max - length));
+        return { from: start, to: start + length };
       }
-      function renderPicker() {
-        const track = $("range-track");
-        const windowEl = $("range-window");
-        const span = pickerDraft.max - pickerDraft.min;
-        const left = ((pickerDraft.from - pickerDraft.min) / span) * 100;
-        const right = ((pickerDraft.to - pickerDraft.min) / span) * 100;
-        windowEl.style.left = `${left}%`;
-        windowEl.style.width = `${Math.max(right - left, 1)}%`;
-        $("range-from-label").textContent = new Date(pickerDraft.from).toLocaleString();
-        $("range-to-label").textContent = new Date(pickerDraft.to).toLocaleString();
-        track.setAttribute("aria-valuetext", `${pickerDraft.from}–${pickerDraft.to}`);
+      function durationLabel(ms) {
+        const s = Math.max(1, Math.round(ms / 1000));
+        if (s < 60) return `${s}s`;
+        const m = Math.floor(s / 60);
+        if (m < 60) return `${m}m ${s % 60}s`;
+        const h = Math.floor(m / 60);
+        if (h < 24) return `${h}h ${m % 60}m`;
+        const d = Math.floor(h / 24);
+        return `${d}d ${h % 24}h`;
       }
-      function openRangePicker() {
+      function renderHistogram() {
+        const b = pickerDraft;
+        const buckets = 72;
+        const counts = new Array(buckets).fill(0);
+        const span = b.max - b.min;
+        for (const l of allLogsState.logs) {
+          const t = Date.parse(l.ts);
+          if (t < b.min || t > b.max) continue;
+          const i = Math.min(buckets - 1, Math.floor(((t - b.min) / span) * buckets));
+          counts[i]++;
+        }
+        const max = Math.max(1, ...counts);
+        $("range-hist").innerHTML = counts
+          .map(
+            (c) =>
+              `<span class="${c ? "" : "zero"}" style="height:${c ? Math.max(8, Math.round((c / max) * 100)) : 3}%"></span>`,
+          )
+          .join("");
+      }
+      function syncInputs() {
+        const b = pickerDraft;
+        const spanMin = Math.max(1, Math.round((b.max - b.min) / MINUTE_MS));
+        fromInput.min = "0";
+        fromInput.max = String(spanMin);
+        toInput.min = "0";
+        toInput.max = String(spanMin);
+        fromInput.step = "1";
+        toInput.step = "1";
+        fromInput.value = String(Math.round((b.from - b.min) / MINUTE_MS));
+        toInput.value = String(Math.round((b.to - b.min) / MINUTE_MS));
+      }
+      function renderPicker(sync = true) {
+        if (sync) syncInputs();
+        const b = pickerDraft;
+        const span = Math.max(b.max - b.min, MIN_RANGE_MS);
+        const left = Math.max(0, Math.min(1, (b.from - b.min) / span));
+        const right = Math.max(0, Math.min(1, (b.to - b.min) / span));
+        $("range-fill").style.left = `${left * 100}%`;
+        $("range-fill").style.width = `${Math.max((right - left) * 100, 0.5)}%`;
+        $("range-from-label").textContent = fullTime(b.from);
+        $("range-to-label").textContent = fullTime(b.to);
+        $("range-min-label").textContent = fullTime(b.min);
+        $("range-max-label").textContent = fullTime(b.max);
+        $("range-duration").textContent = durationLabel(b.to - b.from);
+        fromInput.style.zIndex =
+          Number(fromInput.value) > (b.max - b.min) / MINUTE_MS / 2 ? "2" : "4";
+      }
+      async function openRangePicker() {
+        await loadAllLogs();
         const bounds = rangeBounds();
-        const current = clampRange(
-          Date.parse(selectedRange.from),
-          Date.parse(selectedRange.to),
-          bounds,
-        );
-        pickerDraft = { ...bounds, ...current };
+        let from = Date.parse(selectedRange.from);
+        let to = Date.parse(selectedRange.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to - from < MIN_RANGE_MS) {
+          ({ from, to } = clampRange(bounds.max - HOUR_MS, bounds.max, bounds));
+        }
+        from = Math.max(bounds.min, Math.min(from, bounds.max - MIN_RANGE_MS));
+        to = Math.min(bounds.max, Math.max(to, from + MIN_RANGE_MS));
+        pickerDraft = { ...bounds, from, to };
+        renderHistogram();
         renderPicker();
         $("range-picker").hidden = false;
       }
-      function pickerValue(clientX) {
-        const rect = $("range-track").getBoundingClientRect();
-        const p = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-        return pickerDraft.min + p * (pickerDraft.max - pickerDraft.min);
+      function readFromInput() {
+        const b = pickerDraft;
+        let v = Number(fromInput.value);
+        const maxV = Number(toInput.value) - 1;
+        if (v > maxV) v = Math.max(0, maxV);
+        fromInput.value = String(v);
+        b.from = b.min + v * MINUTE_MS;
+        renderPicker(false);
       }
-      $("range-track").onpointerdown = (ev) => {
-        const handle = ev.target.closest("[data-handle]");
-        const windowEl = ev.target.closest(".range-window");
-        const value = pickerValue(ev.clientX);
-        if (handle) {
-          pickerDrag = { mode: handle.dataset.handle };
-        } else if (windowEl) {
-          pickerDrag = {
-            mode: "window",
-            x: value,
-            from: pickerDraft.from,
-            to: pickerDraft.to,
-          };
-        } else {
-          const length = pickerDraft.to - pickerDraft.from;
-          const moved = clampRange(value - length / 2, value + length / 2, pickerDraft);
-          pickerDraft = { ...pickerDraft, ...moved };
-          pickerDrag = { mode: "window", x: value, from: pickerDraft.from, to: pickerDraft.to };
-          renderPicker();
-        }
-        ev.currentTarget.setPointerCapture(ev.pointerId);
-        ev.preventDefault();
-      };
-      $("range-track").onpointermove = (ev) => {
-        if (!pickerDrag) return;
-        const value = pickerValue(ev.clientX);
-        if (pickerDrag.mode === "from")
-          pickerDraft.from = Math.min(value, pickerDraft.to - MIN_RANGE);
-        else if (pickerDrag.mode === "to")
-          pickerDraft.to = Math.max(value, pickerDraft.from + MIN_RANGE);
-        else {
-          const delta = value - pickerDrag.x;
-          const moved = clampRange(
-            pickerDrag.from + delta,
-            pickerDrag.to + delta,
-            pickerDraft,
-          );
-          pickerDraft = { ...pickerDraft, ...moved };
-        }
+      function readToInput() {
+        const b = pickerDraft;
+        let v = Number(toInput.value);
+        const minV = Number(fromInput.value) + 1;
+        if (v < minV) v = minV;
+        toInput.value = String(v);
+        b.to = b.min + v * MINUTE_MS;
+        renderPicker(false);
+      }
+      fromInput.oninput = readFromInput;
+      toInput.oninput = readToInput;
+      for (const input of [fromInput, toInput]) {
+        input.addEventListener("keydown", (ev) => {
+          if (!ev.shiftKey || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight"))
+            return;
+          ev.preventDefault();
+          input.value = String(Number(input.value) + (ev.key === "ArrowLeft" ? -60 : 60));
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+      document.querySelector(".range-shortcuts").onclick = (ev) => {
+        const button = ev.target.closest("[data-quick]");
+        if (!button) return;
+        const now = pickerDraft.max;
+        const dayStart = new Date(now);
+        dayStart.setHours(0, 0, 0, 0);
+        const spans = {
+          "1h": HOUR_MS,
+          today: now - dayStart.getTime(),
+          "24h": DAY_MS,
+          "7d": 7 * DAY_MS,
+        };
+        pickerDraft = {
+          ...pickerDraft,
+          ...clampRange(now - spans[button.dataset.quick], now, pickerDraft),
+        };
         renderPicker();
       };
-      $("range-track").onpointerup = () => {
-        pickerDrag = null;
-      };
-      $("range-track").onpointercancel = () => {
-        pickerDrag = null;
-      };
       $("range-cancel").onclick = () => {
-        pickerDrag = null;
         $("range-picker").hidden = true;
       };
       $("range-apply").onclick = async () => {
@@ -1117,75 +1284,151 @@
         await applySelectedRange();
       };
 
-      const rangeControlClick = async (ev) => {
-        const button = ev.target.closest(".range-option");
-        if (!button) return;
-        const kind = button.dataset.range;
-        if (kind === "custom") {
-          openRangePicker();
-          return;
+      let epEditing = null;
+      function openEndpointModal(name = null) {
+        epEditing = name ? endpointCache.list.find((e) => e.name === name) || null : null;
+        $("ep-err").textContent = "";
+        $("epform").reset();
+        $("ep-title").textContent = epEditing ? "Edit endpoint" : "Add endpoint";
+        $("ep-submit").textContent = epEditing ? "Save" : "Add";
+        $("ep-hint").hidden = !epEditing;
+        if (epEditing) {
+          $("ep-name").value = epEditing.name;
+          $("ep-url").value = epEditing.base_url;
+          $("ep-retry").value = String(epEditing.retry_count);
+        } else {
+          $("ep-retry").value = "3";
         }
-        selectedRange = rangeFor(kind);
-        await applySelectedRange();
-      };
-      $("overview-ranges").onclick = rangeControlClick;
-      $("request-ranges").onclick = rangeControlClick;
-
-      async function boot() {
-        // 모든 시간 버킷을 순차적으로 한 번만 로드하고, 완료 후 타임라인을 만든다.
-        setView();
-        await loadAllLogs();
-        await Promise.allSettled([loadEndpoints(), loadUsage()]);
-        if (location.hash.slice(1) === "requests") await loadRequests();
-        else await loadTimeline();
+        $("ep-modal").hidden = false;
+        $("ep-name").focus();
       }
-
+      function closeEndpointModal() {
+        epEditing = null;
+        $("ep-modal").hidden = true;
+      }
+      $("ep-add").onclick = () => openEndpointModal();
+      $("ep-cancel").onclick = closeEndpointModal;
       $("epform").onsubmit = async (ev) => {
         ev.preventDefault();
         $("ep-err").textContent = "";
-        const res = await fetch("/_api/endpoints", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            name: $("ep-name").value,
-            base_url: $("ep-url").value,
-            retry_count: $("ep-retry").value,
-          }),
-        });
+        const editing = epEditing;
+        const payload = {
+          name: $("ep-name").value,
+          base_url: $("ep-url").value,
+          retry_count: $("ep-retry").value,
+        };
+        const res = await fetch(
+          editing
+            ? "/_api/endpoints/" + encodeURIComponent(editing.name)
+            : "/_api/endpoints",
+          {
+            method: editing ? "PUT" : "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+        );
         const j = await res.json().catch(() => ({}));
         if (!res.ok) {
           $("ep-err").textContent = j.error || "failed";
           return;
         }
-        $("ep-name").value = "";
-        $("ep-url").value = "";
-        $("ep-retry").value = "3";
+        closeEndpointModal();
         await loadEndpoints();
+        if (filters.endpoint === editing?.name && editing?.name !== j.name) {
+          filters.endpoint = j.name;
+        }
+        populateFilters();
       };
-      $("eplist").onclick = async (ev) => {
-        const name =
-          ev.target.getAttribute && ev.target.getAttribute("data-del");
-        if (!name) return;
-        await fetch("/_api/endpoints/" + encodeURIComponent(name), {
-          method: "DELETE",
-        });
-        await loadEndpoints();
+      $("eplist").onclick = (ev) => {
+        const editName = ev.target.getAttribute && ev.target.getAttribute("data-edit");
+        if (editName) {
+          openEndpointModal(editName);
+          return;
+        }
+        const delName = ev.target.getAttribute && ev.target.getAttribute("data-del");
+        if (delName) openConfirmRemove(delName);
+      };
+      let confirmAction = null;
+      function openConfirmRemove(name) {
+        const ep = endpointCache.list.find((e) => e.name === name);
+        confirmAction = { kind: "remove-endpoint", name };
+        $("confirm-title").textContent = "Remove endpoint";
+        $("confirm-body").innerHTML =
+          `Remove <strong>${esc(name)}</strong>? Clients using <span class="mono">${esc(location.origin)}/${esc(name)}</span> will get 404.` +
+          (ep ? ` Upstream was <span class="mono">${esc(ep.base_url)}</span>.` : "");
+        $("confirm-ok").textContent = "Remove";
+        $("confirm-modal").hidden = false;
+        $("confirm-cancel").focus();
+      }
+      function closeConfirm() {
+        confirmAction = null;
+        $("confirm-modal").hidden = true;
+      }
+      $("confirm-cancel").onclick = closeConfirm;
+      $("confirm-ok").onclick = async () => {
+        if (!confirmAction) return;
+        const action = confirmAction;
+        closeConfirm();
+        if (action.kind === "remove-endpoint") {
+          await fetch("/_api/endpoints/" + encodeURIComponent(action.name), {
+            method: "DELETE",
+          });
+          if (filters.endpoint === action.name) filters.endpoint = "";
+          await loadEndpoints();
+          populateFilters();
+          if (!$("view-requests").hidden) await applyFilters();
+        }
+      };
+
+      const rangeControlClick = async (ev) => {
+        const button = ev.target.closest(".range-option");
+        if (!button) return;
+        const kind = button.dataset.range;
+        if (kind === "custom") {
+          await openRangePicker();
+          return;
+        }
+        selectedRange = rangeFor(kind);
+        await applySelectedRange();
+      };
+      $("request-ranges").onclick = rangeControlClick;
+
+      $("filter-q").oninput = () => {
+        filters.q = $("filter-q").value;
+        updateFilterControls();
+        applyFilters();
+      };
+      for (const key of ["endpoint", "model", "path", "status", "method", "duration"]) {
+        const select = $("filter-" + key);
+        select.onchange = () => {
+          filters[key] = select.value;
+          updateFilterControls();
+          applyFilters();
+        };
+      }
+      $("filter-clear").onclick = () => {
+        for (const key of Object.keys(filters)) filters[key] = "";
+        $("filter-q").value = "";
+        for (const id of ["filter-endpoint", "filter-model", "filter-path", "filter-status", "filter-method", "filter-duration"])
+          $(id).value = "";
+        updateFilterControls();
+        applyFilters();
+      };
+
+      async function boot() {
+        setView();
+        await Promise.allSettled([fetchEndpoints(), loadAllLogs()]);
+        await Promise.allSettled([loadEndpoints(), loadUsage()]);
+        await loadRequests();
+      }
+
+      $("more-btn").onclick = async () => {
+        pageLimit += 100;
+        await loadRequests();
       };
       $("rows").onclick = (ev) => {
         const tr = ev.target.closest("tr");
         if (tr && tr.dataset.id) openRaw(tr.dataset.id, tr.dataset.hour);
-      };
-      // 타임라인 세션 블록 클릭 → Requests 탭에서 해당 세션 범위 조회
-      $("tl").onclick = async (ev) => {
-        const b = ev.target.closest(".sess");
-        if (!b) return;
-        selectedRange = {
-          kind: "custom",
-          from: b.dataset.from,
-          to: b.dataset.to,
-        };
-        location.hash = "#requests";
-        await applySelectedRange();
       };
       $("refresh").onclick = async () => {
         allLogsState.ready = false;
@@ -1197,13 +1440,20 @@
       $("close").onclick = close;
       $("mask").onclick = close;
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") close();
+        if (e.key !== "Escape") return;
+        if (!$("confirm-modal").hidden) return closeConfirm();
+        if (!$("ep-modal").hidden) return closeEndpointModal();
+        if (!$("range-picker").hidden) {
+          $("range-picker").hidden = true;
+          return;
+        }
+        close();
       });
       window.addEventListener("hashchange", async () => {
         setView();
         const v = location.hash.slice(1);
-        if (v === "overview") await loadTimeline();
-        else if (v === "requests") await loadRequests();
+        if (v === "requests") await loadRequests();
+        if (v === "endpoints") await loadEndpoints();
       });
       boot();
     </script>
