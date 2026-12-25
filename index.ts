@@ -33,8 +33,12 @@ const RESP_SKIP = new Set([
 
 const SECRET = /^(authorization|api-key|x-api-key|x-auth-token|cookie)$/i;
 const RESERVED = new Set(["_api", "favicon.ico"]);
+const RETRY_INTERVAL_MS = 1000;
+const RETRY_MIN = 1;
+const RETRY_MAX = 256;
+const DEFAULT_RETRY_COUNT = 3;
 
-export type Endpoint = { base_url: string };
+export type Endpoint = { base_url: string; retry_count: number };
 export type Config = {
   port: number;
   log_dir: string;
@@ -59,6 +63,7 @@ export type LogRecord = {
   total_tokens: number | null;
   cached_tokens?: number | null;
   stream: boolean;
+  attempt?: number;
   error: string | null;
   request_headers: Record<string, string>;
   request_body: string;
@@ -386,10 +391,26 @@ async function readStream(
   return concat(chunks);
 }
 
+function parseRetryCount(v: unknown): number {
+  const n =
+    typeof v === "number"
+      ? v
+      : typeof v === "string" && v.trim() !== ""
+        ? Number(v)
+        : NaN;
+  if (!Number.isInteger(n) || n < RETRY_MIN || n > RETRY_MAX) {
+    throw new Error(
+      `retry_count must be an integer between ${RETRY_MIN} and ${RETRY_MAX}`,
+    );
+  }
+  return n;
+}
+
 export function parseEndpointInput(
   name: unknown,
   base_url: unknown,
-): { name: string; base_url: string } {
+  retry_count: unknown = DEFAULT_RETRY_COUNT,
+): { name: string; base_url: string; retry_count: number } {
   const n = typeof name === "string" ? name.trim() : "";
   const u = typeof base_url === "string" ? base_url.trim() : "";
   if (!NAME_RE.test(n) || RESERVED.has(n))
@@ -403,7 +424,7 @@ export function parseEndpointInput(
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("invalid base_url");
   }
-  return { name: n, base_url: u };
+  return { name: n, base_url: u, retry_count: parseRetryCount(retry_count) };
 }
 
 async function readEndpointsFile(
@@ -412,7 +433,20 @@ async function readEndpointsFile(
   try {
     const raw = JSON.parse(await readFile(path, "utf8"));
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    return raw as Record<string, Endpoint>;
+    const out: Record<string, Endpoint> = {};
+    for (const [name, value] of Object.entries(raw)) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const e = value as Record<string, unknown>;
+      if (typeof e.base_url !== "string") continue;
+      let retry_count = DEFAULT_RETRY_COUNT;
+      try {
+        retry_count = parseRetryCount(e.retry_count);
+      } catch {
+        retry_count = DEFAULT_RETRY_COUNT;
+      }
+      out[name] = { base_url: e.base_url, retry_count };
+    }
+    return out;
   } catch {
     return {};
   }
@@ -580,21 +614,26 @@ async function handleApi(
       endpoints: Object.entries(cfg.endpoints).map(([name, e]) => ({
         name,
         base_url: e.base_url,
+        retry_count: e.retry_count,
       })),
     });
   }
   if (p === "/_api/endpoints" && req.method === "POST") {
-    let body: { name?: unknown; base_url?: unknown };
+    let body: { name?: unknown; base_url?: unknown; retry_count?: unknown };
     try {
       body = await req.json();
     } catch {
       return json({ error: "invalid json" }, 400);
     }
     try {
-      const { name, base_url } = parseEndpointInput(body.name, body.base_url);
-      cfg.endpoints[name] = { base_url };
+      const { name, base_url, retry_count } = parseEndpointInput(
+        body.name,
+        body.base_url,
+        body.retry_count,
+      );
+      cfg.endpoints[name] = { base_url, retry_count };
       await writeEndpointsFile(cfg.endpointsFile, cfg.endpoints);
-      return json({ ok: true, name, base_url });
+      return json({ ok: true, name, base_url, retry_count });
     } catch (e) {
       return json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
@@ -655,9 +694,6 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
 
   const restPath = "/" + parts.slice(1).join("/");
   const upstreamUrl = targetUrl(ep.base_url, restPath, url.search);
-  const started = Date.now();
-  const id = crypto.randomUUID();
-  const ts = new Date().toISOString();
 
   const fwd = copyHeaders(req.headers, HOP);
   let reqBody = "";
@@ -669,7 +705,8 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
   const reqMeta = parseRequestMeta(reqBody);
   const reqHeaders = redactHeaders(req.headers);
 
-  const finish = (
+  const logAttempt = (
+    ctx: { id: string; ts: string; started: number; attempt: number },
     status: number,
     resHeaders: Record<string, string>,
     resBody: string,
@@ -678,13 +715,13 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
   ) => {
     const meta = parseResponseMeta(resBody, stream);
     const rec: LogRecord = {
-      id,
-      ts,
+      id: ctx.id,
+      ts: ctx.ts,
       endpoint: name,
       method: req.method,
       path: restPath + url.search,
       status,
-      duration_ms: Date.now() - started,
+      duration_ms: Date.now() - ctx.started,
       request_model: reqMeta.request_model,
       response_model: meta.response_model,
       prompt_tokens: meta.prompt_tokens,
@@ -692,6 +729,7 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
       total_tokens: meta.total_tokens,
       cached_tokens: meta.cached_tokens,
       stream,
+      attempt: ctx.attempt,
       error: error ?? meta.error,
       request_headers: reqHeaders,
       request_body: reqBody,
@@ -702,56 +740,100 @@ async function proxy(req: Request, url: URL, cfg: Config): Promise<Response> {
     void appendLog(cfg.log_dir, rec);
   };
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(upstreamUrl, {
-      method: req.method,
-      headers: fwd,
-      body: reqBuf,
-      redirect: "manual",
-    });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    finish(0, {}, "", msg, reqMeta.stream);
-    return json({ error: "upstream fetch failed", detail: msg }, 502);
-  }
+  const maxAttempts = ep.retry_count + 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const ctx = {
+      id: crypto.randomUUID(),
+      ts: new Date().toISOString(),
+      started: Date.now(),
+      attempt,
+    };
+    let upstream: Response;
+    try {
+      upstream = await fetch(upstreamUrl, {
+        method: req.method,
+        headers: fwd,
+        body: reqBuf,
+        redirect: "manual",
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logAttempt(ctx, 0, {}, "", msg, reqMeta.stream);
+      if (attempt < maxAttempts) {
+        await Bun.sleep(RETRY_INTERVAL_MS);
+        continue;
+      }
+      return json({ error: "upstream fetch failed", detail: msg }, 502);
+    }
 
-  const outHeaders = copyHeaders(upstream.headers, RESP_SKIP);
-  const resHeaders = redactHeaders(outHeaders);
-  const stream =
-    reqMeta.stream ||
-    (upstream.headers.get("content-type") || "").includes("text/event-stream");
+    const outHeaders = copyHeaders(upstream.headers, RESP_SKIP);
+    const resHeaders = redactHeaders(outHeaders);
+    const stream =
+      reqMeta.stream ||
+      (upstream.headers.get("content-type") || "").includes(
+        "text/event-stream",
+      );
 
-  if (!upstream.body) {
-    finish(upstream.status, resHeaders, "", null, stream);
-    return new Response(null, { status: upstream.status, headers: outHeaders });
-  }
-
-  const [toClient, toLog] = upstream.body.tee();
-  void readStream(toLog)
-    .then((buf) => {
-      finish(
+    if (upstream.status === 429 || upstream.status >= 500) {
+      let buf = new Uint8Array();
+      let err: string | null = null;
+      try {
+        if (upstream.body) buf = await readStream(upstream.body);
+      } catch (e) {
+        err = e instanceof Error ? e.message : String(e);
+      }
+      logAttempt(
+        ctx,
         upstream.status,
         resHeaders,
         new TextDecoder().decode(buf),
-        null,
+        err,
         stream,
       );
-    })
-    .catch((e) => {
-      finish(
-        upstream.status,
-        resHeaders,
-        "",
-        e instanceof Error ? e.message : String(e),
-        stream,
-      );
-    });
+      if (attempt < maxAttempts) {
+        await Bun.sleep(RETRY_INTERVAL_MS);
+        continue;
+      }
+      return new Response(buf, {
+        status: upstream.status,
+        headers: outHeaders,
+      });
+    }
 
-  return new Response(toClient, {
-    status: upstream.status,
-    headers: outHeaders,
-  });
+    if (!upstream.body) {
+      logAttempt(ctx, upstream.status, resHeaders, "", null, stream);
+      return new Response(null, { status: upstream.status, headers: outHeaders });
+    }
+
+    const [toClient, toLog] = upstream.body.tee();
+    void readStream(toLog)
+      .then((buf) => {
+        logAttempt(
+          ctx,
+          upstream.status,
+          resHeaders,
+          new TextDecoder().decode(buf),
+          null,
+          stream,
+        );
+      })
+      .catch((e) => {
+        logAttempt(
+          ctx,
+          upstream.status,
+          resHeaders,
+          "",
+          e instanceof Error ? e.message : String(e),
+          stream,
+        );
+      });
+
+    return new Response(toClient, {
+      status: upstream.status,
+      headers: outHeaders,
+    });
+  }
+  return json({ error: "upstream fetch failed" }, 502);
 }
 
 export async function start(override?: Partial<Config>) {

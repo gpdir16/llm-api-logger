@@ -315,6 +315,10 @@
         flex: 1;
         min-width: 160px;
       }
+      .form input.retry {
+        flex: 0 0 140px;
+        min-width: 0;
+      }
       .ep {
         display: flex;
         justify-content: space-between;
@@ -536,6 +540,7 @@
                   <th>Status</th>
                   <th>Duration</th>
                   <th>Tokens</th>
+                  <th>Attempt</th>
                 </tr>
               </thead>
               <tbody id="rows"></tbody>
@@ -552,10 +557,20 @@
           <div class="panel">
             <form id="epform" class="form">
               <input id="ep-name" placeholder="Name" required />
-              <input
-                id="ep-url"
+              <input id="ep-url"
                 placeholder="https://api.openai.com/v1"
                 required
+              />
+              <input
+                id="ep-retry"
+                class="retry"
+                type="number"
+                min="1"
+                max="256"
+                step="1"
+                value="3"
+                placeholder="Retries (1-256)"
+                aria-label="Retry count"
               />
               <button class="primary" type="submit">Add</button>
             </form>
@@ -727,6 +742,7 @@
         <td class="${st(r.status)}">${r.status || "—"}</td>
         <td class="muted">${dur(r.duration_ms)}</td>
         <td class="mono">${tokens(r)}</td>
+        <td class="muted mono">${r.attempt ?? 1}</td>
       </tr>`;
 
       function setView() {
@@ -754,6 +770,7 @@
             <div><strong>${esc(e.name)}</strong></div>
             <div class="mono muted">${esc(location.origin)}/${esc(e.name)}</div>
             <div class="muted">${esc(e.base_url)}</div>
+            <div class="muted">Retries: ${esc(e.retry_count)}</div>
           </div>
           <button type="button" data-del="${esc(e.name)}">Remove</button>
         </div>`,
@@ -1132,6 +1149,7 @@
           body: JSON.stringify({
             name: $("ep-name").value,
             base_url: $("ep-url").value,
+            retry_count: $("ep-retry").value,
           }),
         });
         const j = await res.json().catch(() => ({}));
@@ -1141,6 +1159,7 @@
         }
         $("ep-name").value = "";
         $("ep-url").value = "";
+        $("ep-retry").value = "3";
         await loadEndpoints();
       };
       $("eplist").onclick = async (ev) => {
